@@ -1,0 +1,56 @@
+name: Compilar y publicar Nevada
+
+# - Cualquier push: compila y deja el .exe y el instalador en "Artifacts".
+# - Push de un tag tipo v0.3.0: además crea el Release en GitHub con el instalador,
+#   que es lo que la app revisa para avisar que hay versión nueva.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Versión
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}".TrimStart('v') }
+          else { $v = ([xml](Get-Content Nevada.csproj)).Project.PropertyGroup.Version }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Publicar Nevada.exe (incluye .NET)
+        run: dotnet publish Nevada.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.ver.outputs.version }} -o publicado
+
+      - name: Crear instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc instalador\Nevada.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nevada-${{ steps.ver.outputs.version }}
+          path: |
+            publicado/Nevada.exe
+            instalador/salida/*.exe
+
+      - name: Crear Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Nevada ${{ steps.ver.outputs.version }}
+          generate_release_notes: true
+          files: instalador/salida/*.exe
