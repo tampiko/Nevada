@@ -13,7 +13,7 @@ internal sealed class MonitorInfo
 }
 
 /// <summary>Toda la simulación: copos, nieve acumulada, ventanas y muñecos.</summary>
-internal sealed class World
+internal sealed class World : IDisposable
 {
     public readonly List<MonitorInfo> Monitors = new();
     public readonly WindowTracker Tracker = new();
@@ -22,6 +22,14 @@ internal sealed class World
     public float BaseIntensity = 1f;
     public bool NaturalVariation = true;
     public bool PlowEnabled = true;
+
+    // quemar ventanas al cerrarlas
+    public readonly WindowSnapshots Snapshots = new();
+    public bool BurnEnabled = true;
+    public BurnStyle BurnStyle = BurnStyle.Fuego;
+    public float BurnDuration = 1.2f;
+    private readonly List<Burn> _burns = new();
+    private Dictionary<IntPtr, Rectangle> _prevWins = new(), _curWins = new();
 
     private readonly Dictionary<IntPtr, Ledge> _ledges = new();
     private readonly List<Ledge> _allLedges = new();
@@ -126,6 +134,13 @@ internal sealed class World
         foreach (var m in Monitors) _allLedges.Add(m.Ground);
 
         if (Snowing) SpawnFlakes(dt);
+        Snapshots.Paused = Monitors.Any(m => m.Hidden);
+        for (int i = _burns.Count - 1; i >= 0; i--)
+        {
+            _burns[i].Update(dt, this);
+            if (_burns[i].Done) { _burns[i].Dispose(); _burns.RemoveAt(i); }
+        }
+
         UpdateFlakes(dt);
         UpdatePlows(dt);
         UpdateSnowmen(dt);
@@ -215,6 +230,12 @@ internal sealed class World
         var wins = Tracker.Scan();
         _seen.Clear();
 
+        (_prevWins, _curWins) = (_curWins, _prevWins);
+        _curWins.Clear();
+        foreach (var w in wins)
+            if (w.Candidate) _curWins[w.Hwnd] = w.Rect;
+        DetectClosedWindows();
+
         for (int idx = 0; idx < wins.Count; idx++)
         {
             var w = wins[idx];
@@ -261,6 +282,37 @@ internal sealed class World
             _ledges.Remove(h);
         }
     }
+
+    /// <summary>Una ventana que estaba y ya no está: ¿se cerró (quemar) o solo se minimizó / cambió de escritorio?</summary>
+    private void DetectClosedWindows()
+    {
+        Snapshots.Enabled = BurnEnabled;
+        Snapshots.SetCandidates(_curWins.Keys.ToArray());
+        if (!BurnEnabled) return;
+
+        foreach (var (h, rect) in _prevWins)
+        {
+            if (_curWins.ContainsKey(h)) continue;
+            bool closed = !Native.IsWindow(h)
+                          || (!Native.IsIconic(h) && !Native.IsWindowVisible(h) && !Native.IsCloaked(h));
+            if (!closed) continue;
+
+            var snap = Snapshots.Take(h);
+            if (snap == null) continue; // nunca alcanzamos a tomarle foto
+            var mon = MonitorAt(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2)
+                      ?? MonitorAt(rect.Left + 1, rect.Top + 1);
+            float scale = mon?.Scale ?? 1f;
+            try { _burns.Add(new Burn(snap, rect.Location, BurnDuration, BurnStyle, scale)); }
+            catch { snap.Dispose(); }
+        }
+    }
+
+    public void AddFx(FlakeKind kind, float x, float y, float vx, float vy, float r, float life, int rgb, float scale) =>
+        _flakes.Add(new Flake
+        {
+            Kind = kind, X = x, Y = y, Vx = vx, Vy = vy, R = r, Life = life, MaxLife = life, Rgb = rgb,
+            Phase = Rng.F() * MathF.Tau, Scale = scale,
+        });
 
     /// <summary>Qué partes del borde superior se ven (no están tapadas por ventanas que están encima).</summary>
     private static void ComputeVisible(Ledge L, List<TrackedWindow> wins, int idx)
@@ -413,6 +465,39 @@ internal sealed class World
                     f.Y += f.Vy * dt;
                     if (f.Life <= 0) RemoveAt(n);
                     continue;
+                case FlakeKind.Ember:
+                    f.Life -= dt;
+                    f.Vy -= 20f * f.Scale * dt;
+                    f.Vx += (Rng.F() - 0.5f) * 80f * f.Scale * dt;
+                    f.X += f.Vx * dt;
+                    f.Y += f.Vy * dt;
+                    if (f.Life <= 0) RemoveAt(n);
+                    continue;
+                case FlakeKind.Smoke:
+                    f.Life -= dt;
+                    f.X += f.Vx * dt;
+                    f.Y += f.Vy * dt;
+                    f.R += 10f * f.Scale * dt;
+                    if (f.Life <= 0) RemoveAt(n);
+                    continue;
+                case FlakeKind.Ash:
+                    f.Life -= dt;
+                    if (f.Life <= 0) { RemoveAt(n); continue; }
+                    if (f.Resting) continue;
+                    f.Phase += dt * 3;
+                    f.X += (f.Vx + MathF.Sin(f.Phase) * 18f * f.Scale) * dt;
+                    f.Vy = Math.Min(45f * f.Scale, f.Vy + 20f * f.Scale * dt);
+                    float ay = f.Y + f.Vy * dt;
+                    // se posa sobre la nieve/suelo o sobre una ventana
+                    foreach (var L in _allLedges)
+                    {
+                        if (f.X < L.Left || f.X >= L.Right || !L.IsVisibleAt(f.X)) continue;
+                        float sy = L.SurfaceY(f.X);
+                        if (f.Y <= sy && ay >= sy) { ay = sy - 0.5f; f.Resting = true; f.Life = Math.Min(f.Life, 3f); break; }
+                    }
+                    f.Y = ay;
+                    if (f.Y > vBottom + 20) RemoveAt(n);
+                    continue;
             }
 
             // ¿Aterrizó en alguna superficie visible?
@@ -516,6 +601,13 @@ internal sealed class World
         return false;
     }
 
+    public void Dispose()
+    {
+        Snapshots.Dispose();
+        foreach (var b in _burns) b.Dispose();
+        _burns.Clear();
+    }
+
     public void MeltEverything()
     {
         foreach (var l in _ledges.Values) l.Clear();
@@ -528,6 +620,7 @@ internal sealed class World
 
     private static readonly SolidBrush PileFill = new(Color.FromArgb(250, 250, 252, 255));
     private static readonly Pen PileEdge = new(Color.FromArgb(150, 185, 200, 222), 1f);
+    private static readonly SolidBrush FxBrush = new(Color.White);
     private static readonly SolidBrush ClumpBrush = new(Color.FromArgb(245, 248, 250, 255));
     private static readonly SolidBrush[] DotBrushes = Enumerable.Range(0, 17)
         .Select(i => new SolidBrush(Color.FromArgb(i * 255 / 16, 255, 255, 255))).ToArray();
@@ -544,6 +637,9 @@ internal sealed class World
 
         foreach (var L in _ledges.Values) L.Draw(g, view, PileFill, PileEdge);
         foreach (var mon in Monitors) mon.Ground.Draw(g, view, PileFill, PileEdge);
+
+        foreach (var b in _burns)
+            if (b.Rect.IntersectsWith(view)) b.Draw(g);
 
         // La barredora solo se dibuja en su monitor (no "se asoma" al de al lado).
         foreach (var p in _plows)
@@ -572,6 +668,24 @@ internal sealed class World
                     break;
                 case FlakeKind.Crystal:
                     DrawCrystal(g, f);
+                    break;
+                case FlakeKind.Ember:
+                {
+                    float ea = f.Life / f.MaxLife * (0.6f + 0.4f * Rng.F()); // parpadea
+                    float rr = r * (0.6f + 0.6f * f.Life / f.MaxLife);
+                    FxBrush.Color = Color.FromArgb((int)(ea * 60), Color.FromArgb(f.Rgb));
+                    g.FillEllipse(FxBrush, f.X - rr * 3, f.Y - rr * 3, rr * 6, rr * 6);
+                    FxBrush.Color = Color.FromArgb((int)(ea * 255), Color.FromArgb(f.Rgb));
+                    g.FillEllipse(FxBrush, f.X - rr, f.Y - rr, rr * 2, rr * 2);
+                    break;
+                }
+                case FlakeKind.Smoke:
+                    FxBrush.Color = Color.FromArgb((int)(f.Life / f.MaxLife * 40), 70, 70, 78);
+                    g.FillEllipse(FxBrush, f.X - r, f.Y - r, r * 2, r * 2);
+                    break;
+                case FlakeKind.Ash:
+                    FxBrush.Color = Color.FromArgb((int)(Math.Min(1f, f.Life / f.MaxLife * 2f) * 255), 45, 40, 38);
+                    g.FillRectangle(FxBrush, f.X, f.Y - r * 0.7f, r, r * 0.7f);
                     break;
             }
         }

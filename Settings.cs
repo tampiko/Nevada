@@ -16,6 +16,12 @@ internal sealed class Settings
     /// <summary>Que pase la barredora cuando haya mucha nieve en el suelo.</summary>
     public bool PlowEnabled { get; set; } = true;
 
+    /// <summary>Quemar las ventanas al cerrarlas.</summary>
+    public bool BurnEnabled { get; set; } = true;
+    public BurnStyle BurnStyle { get; set; } = BurnStyle.Fuego;
+    public float BurnDuration { get; set; } = 1.2f;
+    public const float MinBurn = 0.4f, MaxBurn = 4f;
+
     /// <summary>Buscar versiones nuevas al iniciar y cada 12 horas.</summary>
     public bool CheckUpdates { get; set; } = true;
 
@@ -34,6 +40,7 @@ internal sealed class Settings
             {
                 var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
                 s.Density = Math.Clamp(s.Density, MinDensity, MaxDensity);
+                s.BurnDuration = Math.Clamp(s.BurnDuration, MinBurn, MaxBurn);
                 return s;
             }
         }

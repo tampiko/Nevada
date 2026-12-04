@@ -303,6 +303,9 @@ internal sealed class NevadaApp : ApplicationContext
         _world.NaturalVariation = _settings.NaturalVariation;
         _world.Snowing = _settings.Snowing;
         _world.PlowEnabled = _settings.PlowEnabled;
+        _world.BurnEnabled = _settings.BurnEnabled;
+        _world.BurnStyle = _settings.BurnStyle;
+        _world.BurnDuration = _settings.BurnDuration;
     }
 
     private void ShowSettings()
@@ -356,6 +359,7 @@ internal sealed class NevadaApp : ApplicationContext
     {
         _timer.Stop();
         _updateTimer?.Stop();
+        _world.Dispose();
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         _tray.Visible = false;
         _tray.Dispose();

@@ -6,6 +6,9 @@ internal enum FlakeKind
     Crystal,  // copo grande con forma de estrella de 6 puntas
     Clump,    // terrón de nieve que se cae de una ventana
     Powder,   // polvito que salta cuando un terrón choca
+    Ember,    // chispa de una ventana que se quema
+    Smoke,    // humo
+    Ash,      // ceniza que cae y se queda un rato en el suelo
 }
 
 internal sealed class Flake
@@ -18,5 +21,8 @@ internal sealed class Flake
     public float Rot, RotSpeed;
     public float Alpha = 1f;
     public float Mass;         // nieve que aporta al caer (terrones)
-    public float Life;         // vida restante (polvito)
+    public float Life;         // vida restante (polvito, chispas, humo, ceniza)
+    public float MaxLife;
+    public int Rgb;            // color de la chispa
+    public bool Resting;       // ceniza ya en el suelo
 }
