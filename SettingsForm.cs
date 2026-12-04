@@ -12,7 +12,7 @@ internal sealed class SettingsForm : Form
 
     private readonly TrackBar _density, _burnDur;
     private readonly Label _densityValue, _burnDurValue;
-    private readonly CheckBox _variation, _plow, _burn, _updates;
+    private readonly CheckBox _variation, _plow, _cat, _drag, _burn, _updates;
     private readonly ComboBox _burnStyle;
 
     private static readonly (string Name, BurnStyle Style)[] Styles =
@@ -68,10 +68,12 @@ internal sealed class SettingsForm : Form
         y += 38;
         _variation = Check("Variación natural (la nevada sube y baja sola)", settings.NaturalVariation, ref y);
 
-        // ---------------- Barredora
+        // ---------------- Extras
         y += 8;
-        Section("Barredora", ref y);
-        _plow = Check("Limpiar el suelo cuando haya mucha nieve", settings.PlowEnabled, ref y);
+        Section("Extras", ref y);
+        _plow = Check("Barredora: limpia el suelo cuando hay mucha nieve", settings.PlowEnabled, ref y);
+        _cat = Check("Gato negro que tira la nieve de las ventanas", settings.CatEnabled, ref y);
+        _drag = Check("Arrastrar los muñecos con el mouse", settings.DragEnabled, ref y);
 
         // ---------------- Quemar ventanas
         y += 8;
@@ -159,6 +161,8 @@ internal sealed class SettingsForm : Form
         _settings.Density = _density.Value / 100f;
         _settings.NaturalVariation = _variation.Checked;
         _settings.PlowEnabled = _plow.Checked;
+        _settings.CatEnabled = _cat.Checked;
+        _settings.DragEnabled = _drag.Checked;
         _settings.BurnEnabled = _burn.Checked;
         _settings.BurnStyle = Styles[Math.Max(0, _burnStyle.SelectedIndex)].Style;
         _settings.BurnDuration = _burnDur.Value / 10f;
@@ -188,6 +192,8 @@ internal sealed class SettingsForm : Form
             _settings.Density = orig.Density;
             _settings.NaturalVariation = orig.NaturalVariation;
             _settings.PlowEnabled = orig.PlowEnabled;
+            _settings.CatEnabled = orig.CatEnabled;
+            _settings.DragEnabled = orig.DragEnabled;
             _settings.BurnEnabled = orig.BurnEnabled;
             _settings.BurnStyle = orig.BurnStyle;
             _settings.BurnDuration = orig.BurnDuration;

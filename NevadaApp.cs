@@ -26,6 +26,10 @@ internal sealed class NevadaApp : ApplicationContext
     private UpdateInfo _pendingUpdate;
     private bool _checking, _installing;
 
+    // arrastrar muñecos
+    private Snowman _dragging;
+    private OverlayWindow _dragOverlay;
+
     public NevadaApp()
     {
         ApplySettings();
@@ -63,6 +67,7 @@ internal sealed class NevadaApp : ApplicationContext
 
     private void BuildOverlays()
     {
+        EndDrag();
         foreach (var m in _world.Monitors)
         {
             m.Overlay.Close();
@@ -74,6 +79,9 @@ internal sealed class NevadaApp : ApplicationContext
         {
             var b = screen.Bounds;
             var overlay = new OverlayWindow(b);
+            overlay.MouseDown += OnOverlayMouseDown;
+            overlay.MouseUp += (_, _) => EndDrag();
+            overlay.MouseCaptureChanged += (_, _) => { if (_dragOverlay != null && !_dragOverlay.Capture) EndDrag(); };
             overlay.Show();
             list.Add((b, Native.ScaleFor(b), overlay));
         }
@@ -94,6 +102,7 @@ internal sealed class NevadaApp : ApplicationContext
                 BuildOverlays();
             }
 
+            UpdateDragAndHover();
             _world.Update(dt);
 
             _fullscreenTimer -= dt;
@@ -139,6 +148,56 @@ internal sealed class NevadaApp : ApplicationContext
                     "Nevada", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 ExitThread();
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- arrastrar muñecos
+
+    private static Point CursorPos()
+    {
+        Native.GetCursorPos(out var p);
+        return new Point(p.X, p.Y);
+    }
+
+    private void OnOverlayMouseDown(object sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left || !_settings.DragEnabled) return;
+        var pt = CursorPos();
+        var sm = _world.SnowmanAt(pt);
+        if (sm == null) return;
+        _dragging = sm;
+        _dragOverlay = (OverlayWindow)sender;
+        _dragOverlay.Capture = true; // sigue recibiendo el mouse aunque pases al otro monitor
+        sm.Grab(pt);
+    }
+
+    private void EndDrag()
+    {
+        if (_dragging == null) return;
+        var sm = _dragging;
+        var ov = _dragOverlay;
+        _dragging = null;
+        _dragOverlay = null;
+        sm.Release();
+        if (ov != null && !ov.IsDisposed) ov.Capture = false;
+    }
+
+    /// <summary>La capa solo atrapa el mouse cuando estás encima de un muñeco o arrastrándolo.</summary>
+    private void UpdateDragAndHover()
+    {
+        var pt = CursorPos();
+        if (_dragging != null)
+        {
+            if ((Native.GetAsyncKeyState(Native.VK_LBUTTON) & 0x8000) == 0 || _dragging.Gone) EndDrag();
+            else _dragging.DragTo(pt);
+        }
+
+        Snowman hover = _dragging == null && _settings.DragEnabled ? _world.SnowmanAt(pt) : null;
+        foreach (var m in _world.Monitors)
+        {
+            bool on = !m.Hidden && ((_dragging != null && m.Overlay == _dragOverlay)
+                                    || (hover != null && m.Bounds.Contains(pt)));
+            m.Overlay.SetInteractive(on);
         }
     }
 
@@ -190,6 +249,11 @@ internal sealed class NevadaApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Hacer un muñeco de nieve ahora", null, (_, _) => _world.TrySpawnSnowman(true));
         menu.Items.Add("Pasar la barredora ahora", null, (_, _) => _world.SendPlowNow());
+        menu.Items.Add("Llamar al gato", null, (_, _) =>
+        {
+            if (!_world.TrySpawnCat(true))
+                _tray.ShowBalloonTip(4000, "Nevada", "El gato solo viene si alguna ventana tiene nieve en su borde.", ToolTipIcon.Info);
+        });
         menu.Items.Add("Derretir toda la nieve", null, (_, _) => _world.MeltEverything());
 
         menu.Items.Add(new ToolStripSeparator());
@@ -304,6 +368,7 @@ internal sealed class NevadaApp : ApplicationContext
         _world.Snowing = _settings.Snowing;
         _world.PlowEnabled = _settings.PlowEnabled;
         _world.BurnEnabled = _settings.BurnEnabled;
+        _world.CatEnabled = _settings.CatEnabled;
         _world.BurnStyle = _settings.BurnStyle;
         _world.BurnDuration = _settings.BurnDuration;
     }

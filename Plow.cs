@@ -3,51 +3,75 @@ using System.Drawing.Drawing2D;
 namespace Nevada;
 
 /// <summary>
-/// Barredora que cruza un monitor por encima de la barra de tareas y se lleva la nieve
-/// acumulada. Los muñecos que estén en su camino salen corriendo.
+/// Barredora que recorre TODOS los monitores por encima de la barra de tareas y se lleva la nieve.
+/// Entra por la orilla más cercana al monitor con más nieve y cruza hasta salir por el otro extremo.
+/// Los muñecos que estén en su camino salen corriendo.
 /// </summary>
 internal sealed class Plow
 {
-    public readonly MonitorInfo Monitor;
     public bool Done { get; private set; }
     public float Speed { get; }
 
-    private float _x;          // centro del vehículo (coordenadas de pantalla)
+    private float _x, _y;      // centro del vehículo y suelo bajo él (coordenadas de pantalla)
     private readonly int _dir; // 1 = hacia la derecha, -1 = hacia la izquierda
-    private readonly float _k;
+    private float _k;          // escala (cambia suave al pasar a un monitor con otro DPI)
+    private readonly float _spanLeft, _spanRight;
     private float _pushed;     // nieve juntada frente a la pala
     private float _t, _sprayAcc;
     private float _bladePrev;
 
     private const float BladeFront = 36f; // distancia del centro a la punta de la pala (en unidades k)
 
-    public Plow(MonitorInfo m)
+    public Plow(World world, MonitorInfo fullest)
     {
-        Monitor = m;
-        _k = m.Scale;
-        _dir = Rng.Chance(0.5f) ? 1 : -1;
+        _spanLeft = world.Monitors.Min(m => m.Bounds.Left);
+        _spanRight = world.Monitors.Max(m => m.Bounds.Right);
+
+        // Si el monitor más lleno está a la izquierda, entra por la izquierda y va a la derecha (y viceversa).
+        float c = fullest.Bounds.Left + fullest.Bounds.Width / 2f, span = (_spanLeft + _spanRight) / 2f;
+        _dir = MathF.Abs(c - span) < 2 ? (Rng.Chance(0.5f) ? 1 : -1) : (c < span ? 1 : -1);
+
+        var entry = world.Monitors
+            .OrderBy(m => _dir > 0 ? m.Bounds.Left : -m.Bounds.Right)
+            .ThenBy(m => m == fullest ? 0 : 1)
+            .First();
+        _k = entry.Scale;
+        _y = entry.Ground.Top;
         Speed = Rng.Range(70f, 105f) * _k;
-        _x = _dir > 0 ? m.Bounds.Left - 45 * _k : m.Bounds.Right + 45 * _k;
+        _x = _dir > 0 ? _spanLeft - 45 * _k : _spanRight + 45 * _k;
         _bladePrev = Blade;
     }
 
     private float Blade => _x + _dir * BladeFront * _k;
-    private float GroundY => Monitor.Ground.Top;
+
+    public RectangleF Bounds => new(_x - 130 * _k, _y - 62 * _k, 260 * _k, 66 * _k);
 
     public void Update(float dt, World world, List<Snowman> snowmen)
     {
         _t += dt;
         _x += _dir * Speed * dt;
-        var ground = Monitor.Ground;
 
-        // Raspa la nieve entre la posición anterior de la pala y la nueva.
-        float blade = Blade;
-        int a = (int)MathF.Min(_bladePrev, blade) - ground.Left;
-        int b = (int)MathF.Max(_bladePrev, blade) - ground.Left;
-        for (int i = Math.Max(0, a); i <= Math.Min(ground.Width - 1, b); i++)
+        // Suelo y escala del monitor en el que va; cambian suave (como subir o bajar un escalón).
+        var under = world.GroundAt(_x, _y);
+        if (under != null)
         {
-            _pushed += ground.H[i];
-            ground.H[i] = 0;
+            _y += (under.Top - _y) * Math.Min(1f, dt * 8f);
+            _k += (under.Scale - _k) * Math.Min(1f, dt * 4f);
+        }
+
+        // Raspa la nieve entre la posición anterior de la pala y la nueva, en el monitor que toque.
+        float blade = Blade;
+        float a = MathF.Min(_bladePrev, blade), b = MathF.Max(_bladePrev, blade);
+        foreach (var m in world.Monitors)
+        {
+            var g = m.Ground;
+            if (MathF.Abs(g.Top - _y) > 120 * _k) continue; // monitores apilados: solo el suelo por el que va
+            int i0 = Math.Max(0, (int)a - g.Left), i1 = Math.Min(g.Width - 1, (int)b - g.Left);
+            for (int i = i0; i <= i1; i++)
+            {
+                _pushed += g.H[i];
+                g.H[i] = 0;
+            }
         }
         _bladePrev = blade;
 
@@ -63,7 +87,7 @@ internal sealed class Plow
             {
                 _sprayAcc -= 1;
                 float px = blade + _dir * Rng.F() * w;
-                world.AddPowder(px, GroundY - Rng.F() * h,
+                world.AddPowder(px, _y - Rng.F() * h,
                     _dir * Rng.Range(40f, 130f) * _k, -Rng.Range(80f, 190f) * _k, _k);
             }
         }
@@ -71,7 +95,7 @@ internal sealed class Plow
         // Muñecos: los que pueden, corren; los que apenas eran un montoncito, se van con la nieve.
         foreach (var sm in snowmen)
         {
-            if (sm.X < Monitor.Bounds.Left || sm.X >= Monitor.Bounds.Right) continue;
+            if (MathF.Abs(sm.GroundY - _y) > 120 * _k) continue;
             float ahead = _dir * (sm.X - blade);
             if (sm.Fragile)
             {
@@ -83,9 +107,9 @@ internal sealed class Plow
             }
         }
 
-        // Terminó cuando ya salió por completo del otro lado.
+        // Terminó cuando ya salió por completo del último monitor.
         float rear = _x - _dir * 40 * _k;
-        if (_dir > 0 ? rear > Monitor.Bounds.Right + 10 : rear < Monitor.Bounds.Left - 10) Done = true;
+        if (_dir > 0 ? rear > _spanRight + 10 : rear < _spanLeft - 10) Done = true;
     }
 
     private (float w, float h) PileSize()
@@ -109,7 +133,7 @@ internal sealed class Plow
     {
         float k = _k;
         var saved = g.Save();
-        g.TranslateTransform(_x, GroundY);
+        g.TranslateTransform(_x, _y);
         g.ScaleTransform(_dir, 1); // el dibujo está hecho mirando a la derecha
 
         // Montón de nieve frente a la pala

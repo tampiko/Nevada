@@ -16,6 +16,12 @@ internal sealed class Settings
     /// <summary>Que pase la barredora cuando haya mucha nieve en el suelo.</summary>
     public bool PlowEnabled { get; set; } = true;
 
+    /// <summary>Gato negro que tira la nieve acumulada en las ventanas.</summary>
+    public bool CatEnabled { get; set; } = true;
+
+    /// <summary>Poder agarrar los muñecos con el mouse y llevarlos a otro lado (u otro monitor).</summary>
+    public bool DragEnabled { get; set; } = true;
+
     /// <summary>Quemar las ventanas al cerrarlas.</summary>
     public bool BurnEnabled { get; set; } = true;
     public BurnStyle BurnStyle { get; set; } = BurnStyle.Fuego;

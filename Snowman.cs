@@ -8,7 +8,7 @@ namespace Nevada;
 /// </summary>
 internal sealed class Snowman
 {
-    private enum State { Building, Standing, Rising, Walking, Fleeing, Gone }
+    private enum State { Building, Standing, Rising, Walking, Fleeing, Dragged, Falling, Gone }
 
     public float X;
     public float GroundY;
@@ -23,8 +23,12 @@ internal sealed class Snowman
     {
         State.Building => Math.Clamp(_t / _buildDur, 0f, 1f),
         State.Fleeing => _fleeP,
+        State.Dragged or State.Falling => _fleeP,
         _ => 1f,
     };
+
+    // arrastre con el mouse
+    private float _dragX, _dragY, _vx, _vy, _swing;
 
     // huida de la barredora
     private float _fleeSpeed, _fleeP = 1f, _glanceBack, _glanceTimer;
@@ -32,7 +36,8 @@ internal sealed class Snowman
     private readonly float _size;
     private State _state = State.Building;
     private float _t;
-    private readonly float _buildDur, _standDur;
+    private readonly float _buildDur;
+    private float _standDur;
 
     // caminata
     private int _dir;
@@ -85,7 +90,7 @@ internal sealed class Snowman
     {
         _t += dt;
         float k = K;
-        var ground = world.GroundAt(X, GroundY);
+        var ground = _state is State.Dragged or State.Falling ? null : world.GroundAt(X, GroundY);
         if (ground != null)
         {
             Dpi = ground.Scale;
@@ -165,6 +170,41 @@ internal sealed class Snowman
                 if (world.GroundAt(X - _dir * 30 * k, GroundY) == null) _state = State.Gone;
                 break;
 
+            case State.Dragged:
+            {
+                // Lo cargas de la cabeza: el cuerpo cuelga y se balancea según cómo lo muevas.
+                float nx = _dragX, ny = _dragY + 66 * k;
+                if (dt > 0) { _vx = _vx * 0.6f + (nx - X) / dt * 0.4f; _vy = _vy * 0.6f + (ny - GroundY) / dt * 0.4f; }
+                X = nx;
+                GroundY = ny;
+                Ease(ref _swing, Math.Clamp(-_vx / (600 * k), -1f, 1f), dt * 8);
+                _walkPhase += dt * 9; // patalea
+                Ease(ref _look, MathF.Abs(_vx) > 30 * k ? MathF.Sign(_vx) : 0, dt * 6);
+                return; // no busca el suelo mientras está en el aire
+            }
+
+            case State.Falling:
+            {
+                _vy += 1400 * k * dt;
+                _vx *= 1f - Math.Min(1f, 1.5f * dt);
+                X += _vx * dt;
+                Ease(ref _swing, 0, dt * 6);
+                var g = world.GroundAt(X, GroundY) ?? world.NearestGround(X);
+                if (g == null) { _state = State.Gone; return; }
+                X = Math.Clamp(X, g.Left + 20 * k, g.Right - 20 * k); // no se sale de la pantalla
+                float floor = g.Top - g.HeightAt(X) * 0.5f;
+                GroundY += _vy * dt;
+                if (GroundY >= floor)
+                {
+                    GroundY = floor;
+                    for (int i = 0; i < 6; i++) world.AddPowder(X + Rng.Range(-14, 14) * k, floor - 1, Rng.Range(-70, 70) * k, -Rng.Range(40, 120) * k, Dpi);
+                    _standDur = 15f + Rng.Exp(50f); // se queda otro rato (aleatorio) antes de irse
+                    _lookTarget = 0;
+                    Next(State.Standing);
+                }
+                return;
+            }
+
             case State.Fleeing:
                 float run = Seg(_t, 0f, 0.25f); // arranca en un instante
                 X += _dir * _fleeSpeed * run * dt;
@@ -192,7 +232,7 @@ internal sealed class Snowman
     /// <summary>¡Viene la barredora! Sale corriendo en la misma dirección en la que va ella.</summary>
     public void Flee(int dir, float plowSpeed)
     {
-        if (_state is State.Fleeing or State.Gone || Fragile) return;
+        if (_state is State.Fleeing or State.Gone or State.Dragged or State.Falling || Fragile) return;
         _fleeP = BuildProgress;
         _dir = dir;
         _fleeSpeed = plowSpeed * Rng.Range(1.8f, 2.4f);
@@ -203,6 +243,46 @@ internal sealed class Snowman
 
     /// <summary>La barredora se lo llevó.</summary>
     public void Scoop() => _state = State.Gone;
+
+    // ---------------------------------------------------------------- arrastrar con el mouse
+
+    public bool IsHeld => _state == State.Dragged;
+
+    /// <summary>¿El punto (coordenadas de pantalla) cae sobre el muñeco y se puede agarrar?</summary>
+    public bool HitTest(Point p)
+    {
+        if (_state is State.Gone or State.Falling) return false;
+        if (_state == State.Building && BuildProgress < 0.85f) return false; // aún no está armado
+        float k = K;
+        return p.X >= X - 17 * k && p.X <= X + 17 * k && p.Y >= GroundY - 74 * k && p.Y <= GroundY + 2 * k;
+    }
+
+    public void Grab(Point p)
+    {
+        _fleeP = _state == State.Building ? 1f : BuildProgress;
+        _dragX = p.X;
+        _dragY = p.Y;
+        _vx = _vy = 0;
+        _turnsLeft = 1;
+        Next(State.Dragged);
+    }
+
+    public void DragTo(Point p)
+    {
+        _dragX = p.X;
+        _dragY = p.Y;
+    }
+
+    public void Release()
+    {
+        if (_state != State.Dragged) return;
+        // Si lo sueltas en movimiento sale "aventado" un poquito (nunca muy alto).
+        float k = K;
+        _vx = Math.Clamp(_vx * 0.4f, -600 * k, 600 * k);
+        _vy = Math.Clamp(Math.Min(0, _vy) * 0.3f, -450 * k, 0);
+        Next(State.Falling);
+    }
+
 
 
     private static void Ease(ref float v, float target, float f) => v += (target - v) * Math.Min(1f, f);
@@ -220,21 +300,34 @@ internal sealed class Snowman
         float k = K;
         float p = BuildProgress;
         bool fleeing = _state == State.Fleeing;
+        bool held = _state is State.Dragged or State.Falling;
         float lift = _state switch
         {
             State.Rising => Seg(_t, 0f, 0.9f),
             State.Walking => 1f,
             State.Fleeing => Seg(_t, 0f, 0.25f),
+            State.Dragged or State.Falling => 1f,
             _ => 0f,
         };
-        bool moving = (_state == State.Walking && _pauseLeft <= 0) || fleeing;
+        bool moving = (_state == State.Walking && _pauseLeft <= 0) || fleeing || held;
         float step = MathF.Sin(_walkPhase);
         float bob = moving ? MathF.Abs(step) * (fleeing ? 4.5f : 2.5f) * k : 0f;
         float tilt = fleeing ? _dir * 9f + step * 6f : moving ? step * 4f : 0f; // corriendo se inclina hacia adelante
 
         var saved = g.Save();
-        g.TranslateTransform(X, GroundY);
-        g.RotateTransform(tilt);
+        if (held)
+        {
+            // cuelga de la cabeza (el punto donde lo agarraste) y se columpia
+            g.TranslateTransform(X, GroundY - 66 * k);
+            g.RotateTransform(_swing * 22f + step * 3f);
+            g.TranslateTransform(0, 66 * k);
+            bob = 0;
+        }
+        else
+        {
+            g.TranslateTransform(X, GroundY);
+            g.RotateTransform(tilt);
+        }
 
         using var outline = new Pen(Color.FromArgb(200, 165, 182, 205), Math.Max(1f, 0.9f * k));
 
@@ -271,7 +364,7 @@ internal sealed class Snowman
             {
                 float x0 = side * rm * 0.7f, y0 = ym - 1 * k;
                 float x1 = side * (rm * 0.7f + 13 * k * arms), y1 = y0 - (7 * k - side * swing) * arms;
-                if (fleeing) // brazos arriba, agitándolos del susto
+                if (fleeing || held) // brazos arriba, agitándolos del susto
                 {
                     x1 = side * (rm * 0.6f + 7 * k);
                     y1 = y0 - 14 * k + side * step * 4 * k;
@@ -289,7 +382,7 @@ internal sealed class Snowman
         if (rh > 0.5f) DrawFace(g, p, k, yb, ym, yh, rh);
 
         // "¡!" de susto al ver la barredora
-        if (fleeing && _t < 1.1f)
+        if ((fleeing || _state == State.Dragged) && _t < 1.1f)
         {
             float top = rh > 0.5f ? yh - rh - (_hat != 0 && p >= 0.985f ? 11 * k : 0) : rm > 0.5f ? ym - rm : yb - rb;
             using var red = new Pen(Color.FromArgb(255, 220, 40, 40), 2.4f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };

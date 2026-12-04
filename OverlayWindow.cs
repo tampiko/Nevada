@@ -10,6 +10,12 @@ internal sealed class OverlayWindow : Form
 {
     public readonly Rectangle MonitorBounds;
 
+    /// <summary>
+    /// Normalmente la capa deja pasar todos los clics. Solo cuando el cursor está sobre un muñeco
+    /// (o lo estás arrastrando) se vuelve "agarrable".
+    /// </summary>
+    public bool Interactive { get; private set; }
+
     private IntPtr _memDc, _dib, _oldObj, _bits;
     private Bitmap _bmp;
     private Graphics _g;
@@ -24,6 +30,7 @@ internal sealed class OverlayWindow : Form
         TopMost = true;
         Bounds = bounds;
         Text = "Nevada";
+        Cursor = Cursors.Hand;
         CreateSurface(bounds.Width, bounds.Height);
     }
 
@@ -42,8 +49,10 @@ internal sealed class OverlayWindow : Form
 
     protected override void WndProc(ref Message m)
     {
-        const int WM_NCHITTEST = 0x0084, WM_DPICHANGED = 0x02E0, HTTRANSPARENT = -1;
-        if (m.Msg == WM_NCHITTEST) { m.Result = (IntPtr)HTTRANSPARENT; return; }
+        const int WM_NCHITTEST = 0x0084, WM_DPICHANGED = 0x02E0, WM_MOUSEACTIVATE = 0x0021;
+        const int HTTRANSPARENT = -1, HTCLIENT = 1, MA_NOACTIVATE = 3;
+        if (m.Msg == WM_NCHITTEST) { m.Result = (IntPtr)(Interactive ? HTCLIENT : HTTRANSPARENT); return; }
+        if (m.Msg == WM_MOUSEACTIVATE) { m.Result = (IntPtr)MA_NOACTIVATE; return; } // nunca robar el foco
         if (m.Msg == WM_DPICHANGED) { m.Result = IntPtr.Zero; return; } // nosotros controlamos el tamaño
         base.WndProc(ref m);
     }
@@ -91,6 +100,15 @@ internal sealed class OverlayWindow : Form
         var blend = new Native.BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = Native.AC_SRC_ALPHA };
         Native.UpdateLayeredWindow(Handle, screen, ref dst, ref size, _memDc, ref src, 0, ref blend, Native.ULW_ALPHA);
         Native.ReleaseDC(IntPtr.Zero, screen);
+    }
+
+    public void SetInteractive(bool on)
+    {
+        if (on == Interactive || !IsHandleCreated) return;
+        Interactive = on;
+        int ex = Native.GetWindowLong(Handle, Native.GWL_EXSTYLE);
+        ex = on ? ex & ~Native.WS_EX_TRANSPARENT : ex | Native.WS_EX_TRANSPARENT;
+        Native.SetWindowLong(Handle, Native.GWL_EXSTYLE, ex);
     }
 
     public void BringToTop()

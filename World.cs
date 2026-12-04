@@ -9,7 +9,6 @@ internal sealed class MonitorInfo
     public bool Hidden;
     public bool ClearedWhileHidden;
     public float SpawnAcc;
-    public float PlowAt;   // cuándo pasará la barredora (0 = no programada)
 }
 
 /// <summary>Toda la simulación: copos, nieve acumulada, ventanas y muñecos.</summary>
@@ -28,6 +27,11 @@ internal sealed class World : IDisposable
     public bool BurnEnabled = true;
     public BurnStyle BurnStyle = BurnStyle.Fuego;
     public float BurnDuration = 1.2f;
+
+    // gato que tira la nieve
+    public bool CatEnabled = true;
+    private Cat _cat;
+    private float _catAt, _nextCatAllowed = Rng.Range(20f, 60f), _catCheckTimer;
     private readonly List<Burn> _burns = new();
     private Dictionary<IntPtr, Rectangle> _prevWins = new(), _curWins = new();
 
@@ -36,7 +40,7 @@ internal sealed class World : IDisposable
     private readonly List<Flake> _flakes = new();
     private readonly List<Snowman> _snowmen = new();
     private readonly List<Plow> _plows = new();
-    private float _plowCheckTimer;
+    private float _plowCheckTimer, _plowAt;
     private readonly HashSet<IntPtr> _seen = new();
     private readonly List<IntPtr> _gone = new();
 
@@ -99,6 +103,27 @@ internal sealed class World : IDisposable
         return best;
     }
 
+    /// <summary>El suelo del monitor más cercano en horizontal (para soltar un muñeco fuera de las pantallas).</summary>
+    public Ledge NearestGround(float x)
+    {
+        Ledge best = null;
+        float bestD = float.MaxValue;
+        foreach (var m in Monitors)
+        {
+            float d = x < m.Bounds.Left ? m.Bounds.Left - x : x >= m.Bounds.Right ? x - m.Bounds.Right + 1 : 0;
+            if (d < bestD) { bestD = d; best = m.Ground; }
+        }
+        return best;
+    }
+
+    /// <summary>El muñeco bajo el cursor (el de más adelante), si hay.</summary>
+    public Snowman SnowmanAt(Point p)
+    {
+        for (int i = _snowmen.Count - 1; i >= 0; i--)
+            if (_snowmen[i].HitTest(p)) return _snowmen[i];
+        return null;
+    }
+
     // ---------------------------------------------------------------- simulación
 
     public void Prefill()
@@ -143,6 +168,7 @@ internal sealed class World : IDisposable
 
         UpdateFlakes(dt);
         UpdatePlows(dt);
+        UpdateCat(dt);
         UpdateSnowmen(dt);
     }
 
@@ -160,37 +186,125 @@ internal sealed class World : IDisposable
         if (_plowCheckTimer > 0) return;
         _plowCheckTimer = 1f;
 
-        foreach (var m in Monitors)
+        if (!PlowEnabled || _plows.Count > 0) { _plowAt = 0; return; }
+
+        // Basta con que UN monitor esté lleno; la barredora pasa por todos.
+        var fullest = Fullest(out float avg);
+        if (fullest == null || avg < 0.55f * 16f * fullest.Scale) { _plowAt = 0; return; }
+
+        // Llega en un rato (aleatorio), no en el instante.
+        if (_plowAt == 0) _plowAt = _time + Rng.Range(8f, 45f);
+        else if (_time >= _plowAt) { _plows.Add(new Plow(this, fullest)); _plowAt = 0; }
+    }
+
+    // ---------------------------------------------------------------- gato
+
+    public Ledge LedgeOf(IntPtr hwnd) => _ledges.TryGetValue(hwnd, out var l) ? l : null;
+
+    /// <summary>Manotazo del gato: la nieve de ese tramo sale volando hacia un lado y cae frente a la ventana.</summary>
+    public void KnockSnow(Ledge L, float x0, float x1, int dir, float s)
+    {
+        int a = Math.Max(0, (int)x0 - L.Left), b = Math.Min(L.Width - 1, (int)x1 - L.Left);
+        for (int x = a; x <= b; x += 3)
         {
-            if (!PlowEnabled || HasPlow(m)) { m.PlowAt = 0; continue; }
-            var g = m.Ground;
-            bool full = g.Average(g.Left + g.Width / 2f, g.Width / 2f) >= 0.55f * 16f * m.Scale;
-            if (!full) { m.PlowAt = 0; continue; }
-            // Hay mucha nieve: la barredora llega en un rato (aleatorio), no en el instante.
-            if (m.PlowAt == 0) m.PlowAt = _time + Rng.Range(8f, 45f);
-            else if (_time >= m.PlowAt) { _plows.Add(new Plow(m)); m.PlowAt = 0; }
+            float area = 0, hm = 0;
+            for (int c = 0; c < 3 && x + c <= b; c++)
+            {
+                area += L.H[x + c];
+                hm = Math.Max(hm, L.H[x + c]);
+                L.H[x + c] = 0;
+            }
+            if (area < 0.5f) continue;
+            _flakes.Add(new Flake
+            {
+                Kind = FlakeKind.Clump,
+                X = L.Left + x + 1,
+                Y = L.Top - hm * Rng.F(),
+                Vx = dir * Rng.Range(60f, 170f) * s,
+                Vy = -Rng.Range(30f, 130f) * s,
+                R = Math.Clamp(MathF.Sqrt(area) * 0.55f, 1f * s, 4.5f * s),
+                Mass = area * 0.85f,
+                Scale = s,
+                IgnoreLedge = L,
+            });
         }
     }
 
-    private bool HasPlow(MonitorInfo m)
+    private void UpdateCat(float dt)
     {
-        foreach (var p in _plows)
-            if (p.Monitor == m) return true;
-        return false;
+        if (_cat != null)
+        {
+            _cat.Update(dt, this);
+            if (_cat.Gone) { _cat = null; _nextCatAllowed = _time + Rng.Range(40f, 150f); }
+            return;
+        }
+
+        _catCheckTimer -= dt;
+        if (_catCheckTimer > 0) return;
+        _catCheckTimer = 2f;
+        if (!CatEnabled || _time < _nextCatAllowed) { _catAt = 0; return; }
+
+        // ¿Alguna ventana con el borde muy cargado de nieve?
+        bool any = FindSnowyLedge(minFill: 0.55f, out _, out _) != null;
+        if (!any) { _catAt = 0; return; }
+        if (_catAt == 0) _catAt = _time + Rng.Range(4f, 20f);
+        else if (_time >= _catAt) { _catAt = 0; TrySpawnCat(false); }
     }
 
-    /// <summary>Manda la barredora ya, al monitor con más nieve.</summary>
-    public void SendPlowNow()
+    private Ledge FindSnowyLedge(float minFill, out (int A, int B) span, out float scale)
+    {
+        Ledge best = null;
+        float bestAvg = 0;
+        span = default;
+        scale = 1;
+        foreach (var L in _ledges.Values)
+        {
+            // el tramo visible más ancho del borde
+            (int A, int B) widest = default;
+            foreach (var v in L.Visible)
+                if (v.B - v.A > widest.B - widest.A) widest = v;
+            if (widest.B - widest.A < 200 * L.Scale) continue;
+            float avg = L.Average((widest.A + widest.B) / 2f, (widest.B - widest.A) / 2f);
+            if (avg < minFill * 20f * L.Scale || avg <= bestAvg) continue;
+            if (MonitorAt((widest.A + widest.B) / 2, L.Top - 1) is not { Hidden: false }) continue;
+            best = L;
+            bestAvg = avg;
+            span = widest;
+            scale = L.Scale;
+        }
+        return best;
+    }
+
+    /// <summary>Llama al gato a la ventana con más nieve en su borde.</summary>
+    public bool TrySpawnCat(bool force)
+    {
+        if (_cat != null) return false;
+        var L = FindSnowyLedge(force ? 0.1f : 0.55f, out var span, out float scale);
+        if (L == null) return false;
+        _cat = new Cat(L, span, scale);
+        return true;
+    }
+
+    private MonitorInfo Fullest(out float bestAvg)
     {
         MonitorInfo best = null;
-        float bestAvg = -1;
+        bestAvg = -1;
         foreach (var m in Monitors)
         {
-            if (HasPlow(m)) continue;
             float avg = m.Ground.Average(m.Ground.Left + m.Ground.Width / 2f, m.Ground.Width / 2f);
             if (avg > bestAvg) { bestAvg = avg; best = m; }
         }
-        if (best != null) _plows.Add(new Plow(best));
+        return best;
+    }
+
+    private bool PlowActive => _plows.Count > 0;
+
+    /// <summary>Manda la barredora ya; entra por el lado del monitor con más nieve.</summary>
+    public void SendPlowNow()
+    {
+        if (_plows.Count > 0) return;
+        var fullest = Fullest(out _);
+        if (fullest != null) _plows.Add(new Plow(this, fullest));
     }
 
     public void AddPowder(float x, float y, float vx, float vy, float s) =>
@@ -505,7 +619,7 @@ internal sealed class World : IDisposable
             float hitY = float.MaxValue;
             foreach (var L in _allLedges)
             {
-                if (f.X < L.Left || f.X >= L.Right) continue;
+                if (f.X < L.Left || f.X >= L.Right || L == f.IgnoreLedge) continue;
                 float sy = L.SurfaceY(f.X);
                 if (oy <= sy + 0.5f && f.Y >= sy && sy < hitY && L.IsVisibleAt(f.X))
                 {
@@ -578,7 +692,7 @@ internal sealed class World : IDisposable
         for (int attempt = 0; attempt < 20; attempt++)
         {
             var m = Monitors[Rng.Int(Monitors.Count)];
-            if ((m.Hidden || HasPlow(m)) && !force) continue;
+            if ((m.Hidden || PlowActive) && !force) continue;
             int onThis = 0;
             foreach (var sm in _snowmen)
                 if (sm.X >= m.Bounds.Left && sm.X < m.Bounds.Right) onThis++;
@@ -613,6 +727,7 @@ internal sealed class World : IDisposable
         foreach (var l in _ledges.Values) l.Clear();
         foreach (var m in Monitors) m.Ground.Clear();
         _snowmen.Clear();
+        _cat = null;
         _flakes.RemoveAll(f => f.Kind != FlakeKind.Dot && f.Kind != FlakeKind.Crystal);
     }
 
@@ -633,6 +748,7 @@ internal sealed class World : IDisposable
     public void Render(MonitorInfo m, Graphics g)
     {
         var view = m.Bounds;
+        var viewF = (RectangleF)view;
         g.TranslateTransform(-view.Left, -view.Top);
 
         foreach (var L in _ledges.Values) L.Draw(g, view, PileFill, PileEdge);
@@ -641,13 +757,13 @@ internal sealed class World : IDisposable
         foreach (var b in _burns)
             if (b.Rect.IntersectsWith(view)) b.Draw(g);
 
-        // La barredora solo se dibuja en su monitor (no "se asoma" al de al lado).
         foreach (var p in _plows)
-            if (p.Monitor == m) p.Draw(g);
+            if (p.Bounds.IntersectsWith(viewF)) p.Draw(g);
 
-        var viewF = (RectangleF)view;
         foreach (var sm in _snowmen)
             if (sm.Bounds.IntersectsWith(viewF)) sm.Draw(g);
+
+        if (_cat != null && _cat.Bounds.IntersectsWith(viewF)) _cat.Draw(g);
 
         foreach (var f in _flakes)
         {

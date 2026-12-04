@@ -25,4 +25,5 @@ internal sealed class Flake
     public float MaxLife;
     public int Rgb;            // color de la chispa
     public bool Resting;       // ceniza ya en el suelo
+    public Ledge IgnoreLedge;  // nieve que tiró el gato: no vuelve a caer en la misma ventana
 }
