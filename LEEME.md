@@ -8,7 +8,7 @@ Nieve sobre tu escritorio de Windows:
 - Sobre la barra de tareas se arman solos **muñecos de nieve** (máximo 3). Se quedan un tiempo aleatorio, les salen patitas y se van caminando con pausas, a veces se dan la vuelta y dejan huellas. Pueden cruzar de un monitor al otro.
 - Cuando hay mucha nieve en el suelo, al rato (a un tiempo aleatorio) **pasa una barredora** que recorre **todos los monitores**: entra por el lado del monitor con más nieve y cruza hasta salir por el otro extremo con su torreta parpadeando y se lleva la nieve. Los muñecos que están en su camino **salen corriendo** con los brazos arriba y volteando a verla; los que apenas eran un montoncito se los lleva.
 - **Arrastrar muñecos:** pon el cursor sobre un muñeco (aparece la manita), agárralo y llévalo a otro lado o a otro monitor. Cuelga de la cabeza, patalea, y al soltarlo cae a la nieve. Fuera de los muñecos, los clics siguen pasando a tus ventanas como siempre.
-- **Gato negro:** cuando el borde de una ventana tiene mucha nieve, a veces llega un gato, se sube por una orilla y la va tirando a manotazos (como los vasos) hasta llegar al otro lado. Si mueves la ventana, se asusta y se va. Menú: *Llamar al gato*.
+- **Gatos:** cuando el borde de una ventana tiene mucha nieve, a veces llega el gato negro, se sube por una orilla y la va tirando a manotazos (como los vasos) hasta el otro lado. En ventanas anchas a veces llega también su amigo **naranja con blanco**, que es más loco: más rápido, manotazos más fuertes, ataques de *zoomies* (corre de un lado a otro pateando nieve), se agazapa moviendo las pompas y salta, y brinca sobre su amigo. Si mueves la ventana, se asustan y se van. Menú: *Llamar a los gatos*.
 - **Quemar ventanas:** al cerrar una ventana, se incendia de forma irregular, con la orilla brillando, chispas, humo y ceniza que cae sobre la nieve. Estilos: Fuego clásico, Fuego mágico, Fuego verde y Papel; duración de 0.4 a 4 s. Para lograrlo, Nevada guarda en memoria (nunca en disco) una foto reciente de la ventana activa cada 0.3 s.
 - Funciona con varios monitores y escalas distintas (DPI por monitor).
 - La nieve se esconde en el monitor donde hay algo en pantalla completa (juegos, videos, F11).
@@ -45,7 +45,7 @@ Para un .exe que funcione en equipos sin .NET instalado, cambia `--self-containe
 | `Plow.cs` | La barredora: raspa la nieve, junta el montón frente a la pala y asusta a los muñecos |
 | `WindowSnapshots.cs` | Fotos recientes de las ventanas (PrintWindow, en un hilo aparte) |
 | `Burn.cs` | El efecto de quemado: mapa de ruido, orilla encendida, chamuscado y partículas |
-| `Cat.cs` | El gato: cómo se mueve, se sienta, te voltea a ver y tira la nieve |
+| `Cat.cs` | Los gatos (negro y naranja): personalidad, cómo se mueven, te voltean a ver y tiran la nieve, y su dibujo |
 | `Snowman.cs` | Muñeco: construcción, gestos (parpadea, voltea), caminata y dibujo |
 | `Settings.cs` / `SettingsForm.cs` | Preferencias guardadas y la ventana de configuración |
 | `NevadaApp.cs` | Bucle a ~30 fps, menú de la bandeja, pantalla completa e inicio con Windows |

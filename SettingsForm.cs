@@ -72,7 +72,7 @@ internal sealed class SettingsForm : Form
         y += 8;
         Section("Extras", ref y);
         _plow = Check("Barredora: limpia el suelo cuando hay mucha nieve", settings.PlowEnabled, ref y);
-        _cat = Check("Gato negro que tira la nieve de las ventanas", settings.CatEnabled, ref y);
+        _cat = Check("Gatos que tiran la nieve de las ventanas", settings.CatEnabled, ref y);
         _drag = Check("Arrastrar los muñecos con el mouse", settings.DragEnabled, ref y);
 
         // ---------------- Quemar ventanas

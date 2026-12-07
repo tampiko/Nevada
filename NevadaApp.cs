@@ -249,10 +249,10 @@ internal sealed class NevadaApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Hacer un muñeco de nieve ahora", null, (_, _) => _world.TrySpawnSnowman(true));
         menu.Items.Add("Pasar la barredora ahora", null, (_, _) => _world.SendPlowNow());
-        menu.Items.Add("Llamar al gato", null, (_, _) =>
+        menu.Items.Add("Llamar a los gatos", null, (_, _) =>
         {
             if (!_world.TrySpawnCat(true))
-                _tray.ShowBalloonTip(4000, "Nevada", "El gato solo viene si alguna ventana tiene nieve en su borde.", ToolTipIcon.Info);
+                _tray.ShowBalloonTip(4000, "Nevada", "Los gatos solo vienen si alguna ventana tiene nieve en su borde.", ToolTipIcon.Info);
         });
         menu.Items.Add("Derretir toda la nieve", null, (_, _) => _world.MeltEverything());
 

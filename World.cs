@@ -30,8 +30,10 @@ internal sealed class World : IDisposable
 
     // gato que tira la nieve
     public bool CatEnabled = true;
-    private Cat _cat;
+    private readonly List<Cat> _cats = new();
     private float _catAt, _nextCatAllowed = Rng.Range(20f, 60f), _catCheckTimer;
+    private (Ledge L, (int A, int B) Span, float Scale, float At)? _friendPending; // el amigo llega un poco después
+    private bool _catsActive;
     private readonly List<Burn> _burns = new();
     private Dictionary<IntPtr, Rectangle> _prevWins = new(), _curWins = new();
 
@@ -202,7 +204,7 @@ internal sealed class World : IDisposable
     public Ledge LedgeOf(IntPtr hwnd) => _ledges.TryGetValue(hwnd, out var l) ? l : null;
 
     /// <summary>Manotazo del gato: la nieve de ese tramo sale volando hacia un lado y cae frente a la ventana.</summary>
-    public void KnockSnow(Ledge L, float x0, float x1, int dir, float s)
+    public void KnockSnow(Ledge L, float x0, float x1, int dir, float s, float speed = 170f)
     {
         int a = Math.Max(0, (int)x0 - L.Left), b = Math.Min(L.Width - 1, (int)x1 - L.Left);
         for (int x = a; x <= b; x += 3)
@@ -220,7 +222,7 @@ internal sealed class World : IDisposable
                 Kind = FlakeKind.Clump,
                 X = L.Left + x + 1,
                 Y = L.Top - hm * Rng.F(),
-                Vx = dir * Rng.Range(60f, 170f) * s,
+                Vx = dir * Rng.Range(speed * 0.4f, speed) * s,
                 Vy = -Rng.Range(30f, 130f) * s,
                 R = Math.Clamp(MathF.Sqrt(area) * 0.55f, 1f * s, 4.5f * s),
                 Mass = area * 0.85f,
@@ -232,11 +234,29 @@ internal sealed class World : IDisposable
 
     private void UpdateCat(float dt)
     {
-        if (_cat != null)
+        for (int i = _cats.Count - 1; i >= 0; i--)
         {
-            _cat.Update(dt, this);
-            if (_cat.Gone) { _cat = null; _nextCatAllowed = _time + Rng.Range(40f, 150f); }
-            return;
+            _cats[i].Update(dt, this, _cats);
+            if (_cats[i].Gone) _cats.RemoveAt(i);
+        }
+
+        // El amigo naranja llega unos segundos después, por la otra orilla.
+        if (_friendPending is { } fp && _time >= fp.At)
+        {
+            _friendPending = null;
+            if (_ledges.ContainsValue(fp.L) && _cats.Count == 1 && _cats[0].Hwnd == fp.L.Hwnd)
+            {
+                bool otherSide = _cats[0].X > (fp.Span.A + fp.Span.B) / 2f;
+                _cats.Add(new Cat(fp.L, fp.Span, fp.Scale, CatKind.Naranja, fromLeft: !otherSide));
+            }
+        }
+
+        if (_cats.Count > 0 || _friendPending != null) { _catsActive = true; return; }
+        if (_catsActive)
+        {
+            // ya se fueron: tardan un rato (aleatorio) en volver
+            _catsActive = false;
+            _nextCatAllowed = _time + Rng.Range(40f, 150f);
         }
 
         _catCheckTimer -= dt;
@@ -275,13 +295,22 @@ internal sealed class World : IDisposable
         return best;
     }
 
-    /// <summary>Llama al gato a la ventana con más nieve en su borde.</summary>
+    /// <summary>
+    /// Llama a los gatos a la ventana con más nieve en su borde. Casi siempre llega el negro y, si la ventana
+    /// es ancha, a veces su amigo naranja por el otro lado; otras veces llega el naranja solo.
+    /// </summary>
     public bool TrySpawnCat(bool force)
     {
-        if (_cat != null) return false;
+        if (_cats.Count > 0 || _friendPending != null) return false;
         var L = FindSnowyLedge(force ? 0.1f : 0.55f, out var span, out float scale);
         if (L == null) return false;
-        _cat = new Cat(L, span, scale);
+
+        bool fromLeft = Rng.Chance(0.5f);
+        bool wide = span.B - span.A >= 380 * scale;
+        var first = Rng.Chance(0.3f) ? CatKind.Naranja : CatKind.Negro;
+        _cats.Add(new Cat(L, span, scale, first, fromLeft));
+        if (first == CatKind.Negro && wide && (force || Rng.Chance(0.55f)))
+            _friendPending = (L, span, scale, _time + Rng.Range(1.5f, 4f));
         return true;
     }
 
@@ -727,7 +756,8 @@ internal sealed class World : IDisposable
         foreach (var l in _ledges.Values) l.Clear();
         foreach (var m in Monitors) m.Ground.Clear();
         _snowmen.Clear();
-        _cat = null;
+        _cats.Clear();
+        _friendPending = null;
         _flakes.RemoveAll(f => f.Kind != FlakeKind.Dot && f.Kind != FlakeKind.Crystal);
     }
 
@@ -763,7 +793,8 @@ internal sealed class World : IDisposable
         foreach (var sm in _snowmen)
             if (sm.Bounds.IntersectsWith(viewF)) sm.Draw(g);
 
-        if (_cat != null && _cat.Bounds.IntersectsWith(viewF)) _cat.Draw(g);
+        foreach (var c in _cats)
+            if (c.Bounds.IntersectsWith(viewF)) c.Draw(g);
 
         foreach (var f in _flakes)
         {
