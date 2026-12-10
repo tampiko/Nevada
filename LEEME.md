@@ -9,6 +9,7 @@ Nieve sobre tu escritorio de Windows:
 - Cuando hay mucha nieve en el suelo, al rato (a un tiempo aleatorio) **pasa una barredora** que recorre **todos los monitores**: entra por el lado del monitor con más nieve y cruza hasta salir por el otro extremo con su torreta parpadeando y se lleva la nieve. Los muñecos que están en su camino **salen corriendo** con los brazos arriba y volteando a verla; los que apenas eran un montoncito se los lleva.
 - **Arrastrar muñecos:** pon el cursor sobre un muñeco (aparece la manita), agárralo y llévalo a otro lado o a otro monitor. Cuelga de la cabeza, patalea, y al soltarlo cae a la nieve. Fuera de los muñecos, los clics siguen pasando a tus ventanas como siempre.
 - **Gatos:** cuando el borde de una ventana tiene mucha nieve, a veces llega el gato negro, se sube por una orilla y la va tirando a manotazos (como los vasos) hasta el otro lado. En ventanas anchas a veces llega también su amigo **naranja con blanco**, que es más loco: más rápido, manotazos más fuertes, ataques de *zoomies* (corre de un lado a otro pateando nieve), se agazapa moviendo las pompas y salta, y brinca sobre su amigo. Si mueves la ventana, se asustan y se van. Menú: *Llamar a los gatos*.
+- **Changos:** de vez en cuando cruza una tropa de 1 a 3 changos colgados del borde de arriba de la pantalla, de mano en mano, de un extremo de los monitores al otro. A veces se detienen, te voltean a ver y se rascan la cabeza. Del 15 de noviembre al 6 de enero traen **suéter rojo y gorrito de Santa**. Menú: *Llamar a los changos*.
 - **Quemar ventanas:** al cerrar una ventana, se incendia de forma irregular, con la orilla brillando, chispas, humo y ceniza que cae sobre la nieve. Estilos: Fuego clásico, Fuego mágico, Fuego verde y Papel; duración de 0.4 a 4 s. Para lograrlo, Nevada guarda en memoria (nunca en disco) una foto reciente de la ventana activa cada 0.3 s.
 - Funciona con varios monitores y escalas distintas (DPI por monitor).
 - La nieve se esconde en el monitor donde hay algo en pantalla completa (juegos, videos, F11).
@@ -18,6 +19,9 @@ Nieve sobre tu escritorio de Windows:
 - **Cantidad de nieve:** de 10 % a 300 %, con atajos (Ligera, Normal, Mucha, Tormenta). Se aplica en vivo mientras mueves el control.
 - **Variación natural:** si está activa, la nevada sube y baja sola. Si la apagas, cae siempre la cantidad exacta que elegiste.
 - "Guardar" conserva los cambios en `%APPDATA%\Nevada\config.json`; "Cancelar" regresa a como estaba.
+
+## Estilo de los dibujos
+Cada personaje se dibuja como **una sola silueta** (el contorno solo va por fuera, así no se notan las uniones entre piezas), con luz desde arriba, sombra abajo y textura de pelo recortadas a la silueta. Las zonas blancas y las rayas del gato naranja se difuminan con el pelaje. La barredora usa degradados de pintura, vidrio y acero, y trae nieve encima. Las herramientas están en `Gfx.cs` (`Silhouette` y `Shade`).
 
 ## Requisitos
 Windows 10/11 y el **.NET 8 SDK** (`winget install Microsoft.DotNet.SDK.8`).
@@ -46,6 +50,8 @@ Para un .exe que funcione en equipos sin .NET instalado, cambia `--self-containe
 | `WindowSnapshots.cs` | Fotos recientes de las ventanas (PrintWindow, en un hilo aparte) |
 | `Burn.cs` | El efecto de quemado: mapa de ruido, orilla encendida, chamuscado y partículas |
 | `Cat.cs` | Los gatos (negro y naranja): personalidad, cómo se mueven, te voltean a ver y tiran la nieve, y su dibujo |
+| `Monkey.cs` | Los changos: columpio de mano en mano por el borde superior, pausas, y su dibujo (con ropa navideña en temporada) |
+| `Gfx.cs` | Primitivas de dibujo compartidas (elipses, trazos que se adelgazan, curvas) |
 | `Snowman.cs` | Muñeco: construcción, gestos (parpadea, voltea), caminata y dibujo |
 | `Settings.cs` / `SettingsForm.cs` | Preferencias guardadas y la ventana de configuración |
 | `NevadaApp.cs` | Bucle a ~30 fps, menú de la bandeja, pantalla completa e inicio con Windows |

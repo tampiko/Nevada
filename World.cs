@@ -28,6 +28,11 @@ internal sealed class World : IDisposable
     public BurnStyle BurnStyle = BurnStyle.Fuego;
     public float BurnDuration = 1.2f;
 
+    // changos que cruzan colgados del borde de arriba
+    public bool MonkeysEnabled = true;
+    private readonly List<Monkey> _monkeys = new();
+    private float _nextMonkeysAt = Rng.Range(60f, 180f);
+
     // gato que tira la nieve
     public bool CatEnabled = true;
     private readonly List<Cat> _cats = new();
@@ -171,6 +176,7 @@ internal sealed class World : IDisposable
         UpdateFlakes(dt);
         UpdatePlows(dt);
         UpdateCat(dt);
+        UpdateMonkeys(dt);
         UpdateSnowmen(dt);
     }
 
@@ -197,6 +203,43 @@ internal sealed class World : IDisposable
         // Llega en un rato (aleatorio), no en el instante.
         if (_plowAt == 0) _plowAt = _time + Rng.Range(8f, 45f);
         else if (_time >= _plowAt) { _plows.Add(new Plow(this, fullest)); _plowAt = 0; }
+    }
+
+    // ---------------------------------------------------------------- changos
+
+    private void UpdateMonkeys(float dt)
+    {
+        for (int i = _monkeys.Count - 1; i >= 0; i--)
+        {
+            _monkeys[i].Update(dt, this);
+            if (_monkeys[i].Gone) _monkeys.RemoveAt(i);
+        }
+        if (_monkeys.Count > 0)
+        {
+            _nextMonkeysAt = _time + 180f + Rng.Exp(180f); // la siguiente tropa pasa en 3 a ~10 minutos
+            return;
+        }
+        if (MonkeysEnabled && _time >= _nextMonkeysAt && !Monitors.Any(m => m.Hidden)) SpawnMonkeys();
+    }
+
+    /// <summary>Manda una tropa de 1 a 3 changos que cruzan todos los monitores por el borde de arriba.</summary>
+    public bool SpawnMonkeys()
+    {
+        if (_monkeys.Count > 0 || Monitors.Count == 0) return false;
+        int n = 1 + (Rng.Chance(0.55f) ? 1 : 0) + (Rng.Chance(0.25f) ? 1 : 0);
+        int dir = Rng.Chance(0.5f) ? 1 : -1;
+        bool xmas = Monkey.ChristmasSeason(DateTime.Now);
+        float offset = 50;
+        Monkey leader = null;
+        for (int i = 0; i < n; i++)
+        {
+            var m = new Monkey(this, dir, offset, leader, xmas);
+            _monkeys.Add(m);
+            leader = m;
+            offset += Rng.Range(140f, 200f);
+        }
+        _nextMonkeysAt = _time + 180f + Rng.Exp(180f);
+        return true;
     }
 
     // ---------------------------------------------------------------- gato
@@ -796,6 +839,9 @@ internal sealed class World : IDisposable
         foreach (var c in _cats)
             if (c.Bounds.IntersectsWith(viewF)) c.Draw(g);
 
+        foreach (var mk in _monkeys)
+            if (mk.Bounds.IntersectsWith(viewF)) mk.Draw(g);
+
         foreach (var f in _flakes)
         {
             float r = f.R;
@@ -804,6 +850,8 @@ internal sealed class World : IDisposable
             switch (f.Kind)
             {
                 case FlakeKind.Dot:
+                    if (r > 2.2f * f.Scale) // los copos grandes (más "cerca") con un halo suave
+                        g.FillEllipse(DotBrushes[(int)(f.Alpha * 3)], f.X - r * 1.9f, f.Y - r * 1.9f, r * 3.8f, r * 3.8f);
                     g.FillEllipse(DotBrushes[(int)(f.Alpha * 16)], f.X - r, f.Y - r, r * 2, r * 2);
                     break;
                 case FlakeKind.Clump:
@@ -840,21 +888,26 @@ internal sealed class World : IDisposable
 
     private static void DrawCrystal(Graphics g, Flake f)
     {
+        // copo de 6 brazos, cada uno con dos pares de ramitas, y un hexágono al centro
         float r = f.R;
-        CrystalPen.Width = Math.Max(1f, 0.9f * f.Scale);
+        CrystalPen.Width = Math.Max(0.8f, 0.7f * f.Scale);
+        var hex = new PointF[6];
         for (int i = 0; i < 6; i++)
         {
             float ang = f.Rot + i * MathF.PI / 3f;
             float cx = MathF.Cos(ang), cy = MathF.Sin(ang);
-            float ex = f.X + cx * r, ey = f.Y + cy * r;
-            g.DrawLine(CrystalPen, f.X, f.Y, ex, ey);
-            // ramitas
-            float bx = f.X + cx * r * 0.55f, by = f.Y + cy * r * 0.55f, b = r * 0.35f;
-            for (int sgn = -1; sgn <= 1; sgn += 2)
+            g.DrawLine(CrystalPen, f.X, f.Y, f.X + cx * r, f.Y + cy * r);
+            foreach (var (at, len) in new[] { (0.45f, 0.32f), (0.72f, 0.22f) })
             {
-                float a2 = ang + sgn * 0.8f;
-                g.DrawLine(CrystalPen, bx, by, bx + MathF.Cos(a2) * b, by + MathF.Sin(a2) * b);
+                float bx = f.X + cx * r * at, by = f.Y + cy * r * at, b = r * len;
+                for (int sgn = -1; sgn <= 1; sgn += 2)
+                {
+                    float a2 = ang + sgn * 0.75f;
+                    g.DrawLine(CrystalPen, bx, by, bx + MathF.Cos(a2) * b, by + MathF.Sin(a2) * b);
+                }
             }
+            hex[i] = new PointF(f.X + cx * r * 0.18f, f.Y + cy * r * 0.18f);
         }
+        g.DrawPolygon(CrystalPen, hex);
     }
 }

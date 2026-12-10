@@ -289,11 +289,16 @@ internal sealed class Snowman
     private static float Seg(float p, float a, float b) => Math.Clamp((p - a) / (b - a), 0f, 1f);
 
     // ---------------------------------------------------------------- dibujo
+    // En unidades (después de ScaleTransform(k)), igual que el prototipo web (snowdraw.js).
 
-    private static readonly SolidBrush Shade = new(Color.FromArgb(255, 205, 218, 236));
-    private static readonly SolidBrush Snow = new(Color.FromArgb(255, 252, 253, 255));
-    private static readonly SolidBrush Coal = new(Color.FromArgb(255, 35, 35, 40));
-    private static readonly SolidBrush Carrot = new(Color.FromArgb(255, 240, 128, 30));
+    private static readonly Color SnShadow = Gfx.Rgb(198, 212, 232), SnMid = Gfx.Rgb(226, 235, 247), SnLight = Gfx.Rgb(243, 247, 253);
+    private static readonly Color SnRim = Gfx.Rgb(150, 170, 198, 217), SnSpeck = Gfx.Rgb(190, 206, 228, 230);
+    private static readonly Color CoalC = Gfx.Rgb(36, 36, 42), CoalHi = Gfx.Rgb(255, 255, 255, 140);
+    private static readonly Color CarrotC = Gfx.Rgb(240, 128, 32), CarrotDark = Gfx.Rgb(194, 90, 16);
+    private static readonly Color Cheek = Gfx.Rgb(255, 140, 150, 89), Stick = Gfx.Rgb(110, 70, 40), StickDark = Gfx.Rgb(78, 48, 24);
+    private static readonly Color GroundShadow = Gfx.Rgb(90, 110, 150, 56), WhiteStripe = Gfx.Rgb(255, 255, 255, 217);
+
+    private readonly int _seed = Rng.Int(1000);
 
     public void Draw(Graphics g)
     {
@@ -311,8 +316,8 @@ internal sealed class Snowman
         };
         bool moving = (_state == State.Walking && _pauseLeft <= 0) || fleeing || held;
         float step = MathF.Sin(_walkPhase);
-        float bob = moving ? MathF.Abs(step) * (fleeing ? 4.5f : 2.5f) * k : 0f;
-        float tilt = fleeing ? _dir * 9f + step * 6f : moving ? step * 4f : 0f; // corriendo se inclina hacia adelante
+        float bob = moving && !held ? MathF.Abs(step) * (fleeing ? 4.5f : 2.5f) : 0f;
+        float tilt = fleeing ? _dir * 9f + step * 6f : moving && !held ? step * 4f : 0f; // corriendo se inclina hacia adelante
 
         var saved = g.Save();
         if (held)
@@ -321,188 +326,198 @@ internal sealed class Snowman
             g.TranslateTransform(X, GroundY - 66 * k);
             g.RotateTransform(_swing * 22f + step * 3f);
             g.TranslateTransform(0, 66 * k);
-            bob = 0;
         }
         else
         {
             g.TranslateTransform(X, GroundY);
             g.RotateTransform(tilt);
         }
+        g.ScaleTransform(k, k);
 
-        using var outline = new Pen(Color.FromArgb(200, 165, 182, 205), Math.Max(1f, 0.9f * k));
+        float rb = 16 * Seg(p, 0.12f, 0.45f);
+        float rm = 12 * Seg(p, 0.45f, 0.68f);
+        float rh = 9 * Seg(p, 0.68f, 0.85f);
+        float up = lift * 4 + bob;
 
-        // Montoncito de nieve al empezar a construir
+        // sombra en el suelo y montoncito de nieve al empezar a construir
+        if (!held) Gfx.Ell(g, 0, 1, 4 + 16 * Math.Max(rb / 16, 0.3f), 3.2f, GroundShadow);
         float mound = Seg(p, 0f, 0.15f) * (1f - Seg(p, 0.3f, 0.45f));
-        if (mound > 0.01f)
-            g.FillEllipse(Snow, -15 * k * mound, -6 * k * mound, 30 * k * mound, 12 * k * mound);
-
-        float rb = 16 * k * Seg(p, 0.12f, 0.45f);
-        float rm = 12 * k * Seg(p, 0.45f, 0.68f);
-        float rh = 9 * k * Seg(p, 0.68f, 0.85f);
-        float up = lift * 4 * k + bob;
+        if (mound > 0.01f) Gfx.HalfEllipseTop(g, 0, 0.5f, 15 * mound, 7 * mound, SnLight);
 
         // patitas
         if (lift > 0)
         {
-            float fr = 4.5f * k * lift;
+            float fr = 4.5f * lift;
             float s1 = moving ? step : 0, s2 = moving ? -step : 0;
-            Ball(g, outline, -6 * k + s1 * 4 * k, -fr * 0.8f - Math.Max(0, s1) * 3 * k, fr);
-            Ball(g, outline, 6 * k + s2 * 4 * k, -fr * 0.8f - Math.Max(0, s2) * 3 * k, fr);
+            Ball(g, -6 + s1 * 4, -fr * 0.8f - Math.Max(0, s1) * 3, fr, 3);
+            Ball(g, 6 + s2 * 4, -fr * 0.8f - Math.Max(0, s2) * 3, fr, 4);
         }
 
-        float yb = -rb + 2 * k - up;
-        float ym = yb - rb - rm + 4 * k;
-        float yh = ym - rm - rh + 3.5f * k;
+        float yb = -rb + 2 - up;
+        float ym = yb - rb - rm + 4;
+        float yh = ym - rm - rh + 3.5f;
 
-        // brazos (detrás del cuerpo)
+        // brazos de rama (detrás del cuerpo), con ramita y deditos
         float arms = Seg(p, 0.93f, 0.97f);
         if (_hasArms && arms > 0 && rm > 1)
         {
-            using var stick = new Pen(Color.FromArgb(255, 110, 70, 40), 1.6f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            float swing = moving ? step * 5 * k : 0;
+            float swing = moving ? step * 5 : 0;
             for (int side = -1; side <= 1; side += 2)
             {
-                float x0 = side * rm * 0.7f, y0 = ym - 1 * k;
-                float x1 = side * (rm * 0.7f + 13 * k * arms), y1 = y0 - (7 * k - side * swing) * arms;
+                float x0 = side * rm * 0.7f, y0 = ym - 1;
+                float x1 = side * (rm * 0.7f + 13 * arms), y1 = y0 - (7 - side * swing) * arms;
                 if (fleeing || held) // brazos arriba, agitándolos del susto
                 {
-                    x1 = side * (rm * 0.6f + 7 * k);
-                    y1 = y0 - 14 * k + side * step * 4 * k;
+                    x1 = side * (rm * 0.6f + 7);
+                    y1 = y0 - 14 + side * step * 4;
                 }
-                g.DrawLine(stick, x0, y0, x1, y1);
-                float bx = x0 + (x1 - x0) * 0.7f, by = y0 + (y1 - y0) * 0.7f;
-                g.DrawLine(stick, bx, by, bx + side * 2 * k * arms, by - 4 * k * arms);
+                var P = new[]
+                {
+                    new PointF(x0, y0), new PointF(Gfx.Lerp(x0, x1, 0.35f), Gfx.Lerp(y0, y1, 0.3f) - 1),
+                    new PointF(Gfx.Lerp(x0, x1, 0.7f), Gfx.Lerp(y0, y1, 0.7f) + 0.5f), new PointF(x1, y1),
+                };
+                var pts = Gfx.Taper(g, P, 1.9f, 1.1f, Stick, null, 14);
+                var bp = pts[9];
+                Gfx.Line(g, bp.X, bp.Y, bp.X + side * 2.2f * arms, bp.Y - 4 * arms, Stick, 1f);
+                float ang = MathF.Atan2(y1 - y0, x1 - x0);
+                foreach (float a in new[] { -0.5f, 0f, 0.5f })
+                    Gfx.Line(g, x1, y1, x1 + MathF.Cos(ang + a) * 2.6f * arms, y1 + MathF.Sin(ang + a) * 2.6f * arms, StickDark, 0.7f);
             }
         }
 
-        if (rb > 0.5f) Ball(g, outline, 0, yb, rb);
-        if (rm > 0.5f) Ball(g, outline, 0, ym, rm);
-        if (rh > 0.5f) Ball(g, outline, 0, yh, rh);
+        if (rb > 0.5f) Ball(g, 0, yb, rb, 1);
+        if (rm > 0.5f) Ball(g, 0, ym, rm, 2);
+        if (rh > 0.5f) Ball(g, 0, yh, rh, 3);
 
-        if (rh > 0.5f) DrawFace(g, p, k, yb, ym, yh, rh);
+        if (rh > 0.5f) DrawFace(g, p, yb, ym, yh, rh);
 
-        // "¡!" de susto al ver la barredora
+        // "¡!" de susto
         if ((fleeing || _state == State.Dragged) && _t < 1.1f)
         {
-            float top = rh > 0.5f ? yh - rh - (_hat != 0 && p >= 0.985f ? 11 * k : 0) : rm > 0.5f ? ym - rm : yb - rb;
-            using var red = new Pen(Color.FromArgb(255, 220, 40, 40), 2.4f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawLine(red, 0, top - 17 * k, 0, top - 9 * k);
-            Dot(g, red.Brush, 0, top - 5 * k, 1.4f * k);
+            float top = rh > 0.5f ? yh - rh - (_hat != 0 && p >= 0.985f ? 11 : 0) : rm > 0.5f ? ym - rm : yb - rb;
+            var red = Gfx.Rgb(220, 40, 40);
+            Gfx.Line(g, 0, top - 17, 0, top - 9, red, 2.4f);
+            Gfx.Ell(g, 0, top - 5, 1.4f, 1.4f, red);
         }
 
         g.Restore(saved);
     }
 
-    private void DrawFace(Graphics g, float p, float k, float yb, float ym, float yh, float rh)
+    /// <summary>Bola de nieve con volumen: 4 capas de luz desde arriba a la izquierda y puntitos de textura.</summary>
+    private void Ball(Graphics g, float cx, float cy, float r, int n)
     {
-        float ex = _look * 2.2f * k;
-
-        // botones
-        if (p >= 0.91f)
+        Gfx.Ell(g, cx, cy, r, r, SnShadow, SnRim);
+        Gfx.Ell(g, cx - r * 0.06f, cy - r * 0.08f, r * 0.9f, r * 0.9f, SnMid);
+        Gfx.Ell(g, cx - r * 0.16f, cy - r * 0.2f, r * 0.7f, r * 0.7f, SnLight);
+        Gfx.Ell(g, cx - r * 0.3f, cy - r * 0.34f, r * 0.36f, r * 0.36f, Color.White);
+        int seed = n + _seed;
+        for (int i = 0; i < 6; i++)
         {
-            Dot(g, Coal, _look * 1.2f * k, ym - 3.5f * k, 1.4f * k);
-            Dot(g, Coal, _look * 1.2f * k, ym + 3f * k, 1.4f * k);
-            Dot(g, Coal, _look * 1.5f * k, yb - 5f * k, 1.5f * k);
+            float a = (seed * 7.3f + i * 2.1f) % 6.283f, d = r * (0.35f + ((seed * 13 + i * 5) % 10) / 16f);
+            Gfx.Ell(g, cx + MathF.Cos(a) * d * 0.9f, cy + MathF.Sin(a) * d * 0.9f, r * 0.05f, r * 0.05f, SnSpeck);
         }
+    }
 
-        // bufanda
+    private void DrawFace(Graphics g, float p, float yb, float ym, float yh, float rh)
+    {
+        float look = _look, ex = look * 2.2f;
+
+        // botones de carbón
+        if (p >= 0.91f)
+            foreach (var (bx, by, r) in new[] { (look * 1.2f, ym - 3.5f, 1.5f), (look * 1.2f, ym + 3f, 1.5f), (look * 1.5f, yb - 5f, 1.6f) })
+            {
+                Gfx.Ell(g, bx, by, r, r, CoalC);
+                Gfx.Ell(g, bx - r * 0.35f, by - r * 0.35f, r * 0.3f, r * 0.3f, CoalHi);
+            }
+
+        // bufanda a rayas con flequito
         if (_hasScarf && p >= 0.96f)
         {
-            using var b = new SolidBrush(_scarfColor);
-            float ny = yh + rh - 2.6f * k;
-            g.FillRectangle(b, -rh * 0.95f, ny, rh * 1.9f, 3.6f * k);
-            float side = _look >= 0 ? -1 : 1;
-            float sway = MathF.Sin(_walkPhase * 0.5f) * 1.5f * k;
-            g.FillRectangle(b, side * rh * 0.45f - 1.6f * k + sway, ny + 2 * k, 3.2f * k, 8 * k);
+            var col = _scarfColor;
+            var dark = Gfx.Darken(col, 0.3f);
+            float ny = yh + rh - 2.6f, side = look >= 0 ? -1 : 1;
+            float sway = MathF.Sin(_walkPhase * 0.5f) * 1.5f;
+            Gfx.RoundRect(g, -rh * 0.98f, ny - 0.2f, rh * 1.96f, 4, 1.8f, col);
+            Gfx.Rect(g, -rh * 0.95f, ny + 2.8f, rh * 1.9f, 0.9f, dark);
+            foreach (float sx in new[] { -4f, 0f, 4f }) Gfx.Rect(g, sx - 0.5f, ny, 1, 3.8f, WhiteStripe);
+            float tx = side * rh * 0.45f - 1.7f + sway;
+            Gfx.RoundRect(g, tx, ny + 2, 3.4f, 8.5f, 1, col);
+            Gfx.Rect(g, tx, ny + 5, 3.4f, 0.9f, WhiteStripe);
+            Gfx.Rect(g, tx, ny + 7.2f, 3.4f, 0.9f, WhiteStripe);
+            for (int i = 0; i < 4; i++) Gfx.Line(g, tx + 0.5f + i * 0.8f, ny + 10.5f, tx + 0.5f + i * 0.8f, ny + 12, dark, 0.5f);
         }
 
-        // ojos
+        // mejillas y ojos de carbón con brillo
         if (p >= 0.86f)
         {
-            float eyeY = yh - 2.2f * k;
+            Gfx.Ell(g, ex - 4.6f, yh + 1.6f, 1.6f, 1, Cheek);
+            Gfx.Ell(g, ex + 4.6f, yh + 1.6f, 1.6f, 1, Cheek);
             if (_blinkLeft > 0)
             {
-                using var pen = new Pen(Coal.Color, Math.Max(1f, 0.9f * k));
-                g.DrawLine(pen, ex - 4.4f * k, eyeY, ex - 2f * k, eyeY);
-                g.DrawLine(pen, ex + 2f * k, eyeY, ex + 4.4f * k, eyeY);
+                Gfx.Line(g, ex - 4.4f, yh - 2.2f, ex - 2, yh - 2.2f, CoalC, 0.9f);
+                Gfx.Line(g, ex + 2, yh - 2.2f, ex + 4.4f, yh - 2.2f, CoalC, 0.9f);
             }
             else
-            {
-                Dot(g, Coal, ex - 3.2f * k, eyeY, 1.3f * k);
-                Dot(g, Coal, ex + 3.2f * k, eyeY, 1.3f * k);
-            }
+                foreach (float e in new[] { -3.2f, 3.2f })
+                {
+                    Gfx.Ell(g, ex + e, yh - 2.2f, 1.4f, 1.5f, CoalC);
+                    Gfx.Ell(g, ex + e - 0.45f, yh - 2.7f, 0.45f, 0.45f, CoalHi);
+                }
         }
 
         // boca de carbón
         if (p >= 0.9f)
             for (int j = -2; j <= 2; j++)
-                Dot(g, Coal, ex + j * 1.7f * k, yh + 3.6f * k - (4 - j * j) * 0.25f * k + 1f * k, 0.6f * k);
+                Gfx.Ell(g, ex + j * 1.7f, yh + 3.6f - (4 - j * j) * 0.25f + 1, 0.62f, 0.62f, CoalC);
 
-        // nariz de zanahoria (apunta hacia donde mira)
+        // nariz de zanahoria (apunta hacia donde mira) con rayitas
         if (p >= 0.88f)
         {
-            float a = MathF.Abs(_look);
-            if (a < 0.2f)
-                Dot(g, Carrot, ex, yh + 0.5f * k, 1.6f * k);
+            float a = MathF.Abs(look);
+            if (a < 0.2f) Gfx.Ell(g, ex, yh + 0.5f, 1.7f, 1.7f, CarrotC, CarrotDark, 0.5f);
             else
             {
-                float s = MathF.Sign(_look), len = (3f + 6f * a) * k;
-                g.FillPolygon(Carrot, new[]
-                {
-                    new PointF(ex + s * 0.5f * k, yh - 0.8f * k),
-                    new PointF(ex + s * 0.5f * k, yh + 1.8f * k),
-                    new PointF(ex + s * len, yh + 0.6f * k),
-                });
+                float s = MathF.Sign(look), len = 3 + 6 * a;
+                Gfx.Poly(g, new[] { new PointF(ex + s * 0.5f, yh - 0.9f), new PointF(ex + s * 0.5f, yh + 1.9f), new PointF(ex + s * len, yh + 0.6f) },
+                    CarrotC, CarrotDark, 0.4f);
+                foreach (float t in new[] { 0.35f, 0.6f })
+                    Gfx.Line(g, ex + s * len * t, yh - 0.4f + t * 0.7f, ex + s * len * t, yh + 1.4f - t * 0.5f, CarrotDark, 0.35f);
             }
         }
 
-        // sombrero
-        if (p >= 0.985f) DrawHat(g, k, yh, rh);
+        if (p >= 0.985f) DrawHat(g, yh, rh);
     }
 
-    private void DrawHat(Graphics g, float k, float yh, float rh)
+    private void DrawHat(Graphics g, float yh, float rh)
     {
         float top = yh - rh;
+        var col = _hatColor;
+        var dark = Gfx.Darken(col, 0.28f);
         switch (_hat)
         {
-            case 1: // copa
-                using (var black = new SolidBrush(Color.FromArgb(255, 30, 30, 36)))
-                using (var band = new SolidBrush(_hatColor))
-                {
-                    g.FillRectangle(black, -rh * 1.15f, top + 1.2f * k, rh * 2.3f, 2.2f * k);
-                    g.FillRectangle(black, -rh * 0.7f, top - 9.5f * k, rh * 1.4f, 11f * k);
-                    g.FillRectangle(band, -rh * 0.7f, top - 1.2f * k, rh * 1.4f, 2f * k);
-                }
+            case 1: // sombrero de copa con brillo y listón
+                Gfx.Poly(g, new[] { new PointF(-rh * 0.72f, top + 1.6f), new PointF(rh * 0.72f, top + 1.6f), new PointF(rh * 0.68f, top - 9.5f), new PointF(-rh * 0.68f, top - 9.5f) }, Gfx.Rgb(29, 29, 34));
+                Gfx.Rect(g, -rh * 0.55f, top - 9, 1.6f, 10, Gfx.Rgb(255, 255, 255, 31));
+                Gfx.Rect(g, -rh * 0.71f, top - 1.4f, rh * 1.42f, 2.2f, col);
+                Gfx.Ell(g, 0, top + 2, rh * 1.2f, 1.4f, Gfx.Rgb(17, 17, 21));
+                Gfx.Ell(g, 0, top - 9.5f, rh * 0.68f, 0.9f, Gfx.Rgb(43, 43, 49));
                 break;
-            case 2: // gorro con pompón
-                using (var wool = new SolidBrush(_hatColor))
-                {
-                    g.FillPie(wool, -rh * 1.0f, top - rh * 0.55f, rh * 2f, rh * 1.9f, 180, 180);
-                    g.FillRectangle(wool, -rh * 1.02f, top + rh * 0.3f, rh * 2.04f, 2.4f * k);
-                    Dot(g, Snow, 0, top - rh * 0.55f, 2.4f * k);
-                }
+            case 2: // gorro tejido con orilla doblada y pompón esponjado
+                Gfx.HalfEllipseTop(g, 0, top + 0.6f, rh, rh * 0.98f, col);
+                for (int i = -3; i <= 3; i++) Gfx.Line(g, i * 2.2f, top - rh * 0.75f + MathF.Abs(i) * 0.9f, i * 2.3f, top + 0.6f, dark, 0.45f);
+                Gfx.RoundRect(g, -rh * 1.04f, top - 0.2f, rh * 2.08f, 3, 1.2f, dark);
+                for (int i = -6; i <= 6; i++) Gfx.Line(g, i * 1.3f, top + 0.1f, i * 1.3f, top + 2.5f, Gfx.Rgb(0, 0, 0, 46), 0.35f);
+                Gfx.Ell(g, -1, top - rh * 0.95f, 1.6f, 1.6f, Color.White, Gfx.Rgb(180, 190, 205, 230), 0.5f);
+                Gfx.Ell(g, 1, top - rh * 0.95f - 0.4f, 1.7f, 1.7f, Color.White);
+                Gfx.Ell(g, 0, top - rh * 0.95f - 1.2f, 1.5f, 1.5f, Gfx.Rgb(251, 253, 255));
                 break;
-            case 3: // cubeta
-                using (var metal = new SolidBrush(Color.FromArgb(255, 140, 150, 160)))
-                {
-                    g.FillPolygon(metal, new[]
-                    {
-                        new PointF(-rh * 0.9f, top + 2.5f * k), new PointF(rh * 0.9f, top + 2.5f * k),
-                        new PointF(rh * 0.6f, top - 8f * k), new PointF(-rh * 0.6f, top - 8f * k),
-                    });
-                }
+            case 3: // cubeta de metal con brillo
+                Gfx.Poly(g, new[] { new PointF(-rh * 0.9f, top + 2.5f), new PointF(rh * 0.9f, top + 2.5f), new PointF(rh * 0.62f, top - 8), new PointF(-rh * 0.62f, top - 8) },
+                    Gfx.Rgb(140, 150, 162), Gfx.Rgb(100, 110, 122), 0.6f);
+                Gfx.Rect(g, -rh * 0.35f, top - 7.5f, 1.4f, 9.5f, Gfx.Rgb(255, 255, 255, 89));
+                Gfx.Ell(g, 0, top + 2.5f, rh * 0.9f, 1, Gfx.Rgb(120, 130, 142));
+                Gfx.Ell(g, 0, top - 8, rh * 0.62f, 0.8f, Gfx.Rgb(170, 180, 190));
                 break;
         }
     }
-
-    private static void Ball(Graphics g, Pen outline, float cx, float cy, float r)
-    {
-        g.FillEllipse(Shade, cx - r, cy - r, r * 2, r * 2);
-        float ri = r * 0.88f;
-        g.FillEllipse(Snow, cx - r * 0.08f - ri, cy - r * 0.1f - ri, ri * 2, ri * 2);
-        g.DrawEllipse(outline, cx - r, cy - r, r * 2, r * 2);
-    }
-
-    private static void Dot(Graphics g, Brush b, float cx, float cy, float r) =>
-        g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2);
 }

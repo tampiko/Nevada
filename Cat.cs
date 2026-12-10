@@ -317,49 +317,61 @@ internal sealed class Cat
     private static float Lerp(float a, float b, float t) => a + (b - a) * t;
 
     // ---------------------------------------------------------------- dibujo
-    // En "unidades" (escala k), mirando a la derecha, origen entre las patas a nivel del piso.
-    // Es exactamente el mismo dibujo que el prototipo web (catdraw.js).
+    // Una sola silueta por gato (cuerpo, cabeza, patas cercanas, cola): el contorno queda solo por fuera.
+    // Encima, recortado a la silueta: luz desde arriba, sombra abajo, textura de pelo y (en el naranja)
+    // rayas y zonas blancas difuminadas. En unidades (ScaleTransform(face·k, k)), mirando a la derecha.
 
-    private sealed record Coat(Color Fur, Color Fur2, Color FurDark, Color Rim, Color? Stripe, Color? White,
-        Color Eye, Color? Inner, Color Nose, Color Mouth, Color Whisker);
+    private sealed record Coat(Color Fur, Color Light, Color FurDark, Color Rim, Color? Stripe, Color? White,
+        Color Eye, Color EyeDark, Color Inner, Color Nose, Color Whisker);
 
-    private static readonly Coat Black = new(Color.FromArgb(27, 27, 33), Color.FromArgb(44, 44, 54), Color.FromArgb(18, 18, 22),
-        Color.FromArgb(217, 120, 120, 138), null, null, Color.FromArgb(196, 226, 74), Color.FromArgb(58, 42, 50),
-        Color.FromArgb(58, 42, 50), Color.FromArgb(204, 150, 150, 165), Color.FromArgb(166, 200, 200, 215));
+    private static readonly Coat Black = new(Gfx.Rgb(32, 32, 38), Gfx.Rgb(96, 98, 116), Gfx.Rgb(20, 20, 25),
+        Gfx.Rgb(100, 100, 116, 170), null, null, Gfx.Rgb(200, 214, 74), Gfx.Rgb(120, 140, 30), Gfx.Rgb(70, 52, 60),
+        Gfx.Rgb(66, 50, 58), Gfx.Rgb(210, 210, 222, 150));
 
-    private static readonly Coat Orange = new(Color.FromArgb(236, 154, 58), Color.FromArgb(244, 180, 94), Color.FromArgb(208, 136, 51),
-        Color.FromArgb(230, 140, 72, 18), Color.FromArgb(196, 102, 28), Color.FromArgb(251, 244, 234), Color.FromArgb(233, 194, 58),
-        Color.FromArgb(240, 168, 160), Color.FromArgb(232, 134, 138), Color.FromArgb(204, 120, 60, 30), Color.FromArgb(230, 255, 255, 255));
+    private static readonly Coat Orange = new(Gfx.Rgb(222, 136, 54), Gfx.Rgb(250, 196, 128), Gfx.Rgb(178, 98, 34),
+        Gfx.Rgb(110, 56, 18, 190), Gfx.Rgb(168, 80, 22, 175), Gfx.Rgb(251, 246, 238), Gfx.Rgb(222, 186, 64),
+        Gfx.Rgb(150, 110, 20), Gfx.Rgb(236, 160, 150), Gfx.Rgb(214, 120, 120), Gfx.Rgb(255, 255, 255, 190));
 
-    private float _A; // alfa del cuadro actual
-
-    private Color Al(Color c) => Color.FromArgb((int)(c.A * _A), c);
+    private readonly int _seed = Rng.Int(100000);
 
     public void Draw(Graphics g)
     {
         if (_alpha <= 0.01f) return;
-        _A = _alpha;
         var C = Kind == CatKind.Naranja ? Orange : Black;
         float s = _sit, cr = _crouch;
         bool walking = _st is St.Walking or St.Running or St.Jumping or St.Hopping or St.Leaving or St.Vanishing;
         float wp = walking ? MathF.Sin(_walkPh) : 0;
         float drop = cr * 3.5f;
-        // pompas que se menean cuando se agazapa
-        float wiggle = _st == St.Crouching ? MathF.Sin(_t * 28) * 0.8f : 0;
+        float wiggle = _st == St.Crouching ? MathF.Sin(_t * 28) * 0.8f : 0; // pompas que se menean
+        bool airborne = Airborne;
 
         var saved = g.Save();
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TranslateTransform(_x, _y);
         g.ScaleTransform(_face * _k, _k);
-
-        using var fur = new SolidBrush(Al(C.Fur));
-        using var furDark = new SolidBrush(Al(C.FurDark));
-        using var rim = new Pen(Al(C.Rim), 0.9f);
-        Brush white = C.White is Color w ? new SolidBrush(Al(w)) : null;
-
+        Gfx.Alpha = _alpha;
         try
         {
-            // ---- cola
+            // sombra suave en el piso
+            if (!airborne) Shade.Soft(g, Lerp(0, 0, s), 0.4f, Lerp(16, 10, s), 1.6f, Gfx.Rgb(0, 0, 0, 70), 4);
+
+            float fy = Lerp(-8, -12, s) + drop;
+            float fx = Lerp(10.5f, 6.8f, s);
+            float hx = Lerp(13, 4.6f, s) - cr * 1.5f, hy = Lerp(-17, -26, s) + drop * 1.2f;
+            bool front = _look > 0.5f;
+            float eb = _earsBack;
+
+            // ---- patas del lado lejano (un poco más oscuras, detrás)
+            using (var far = new Silhouette())
+            {
+                if (s < 0.95f)
+                    Leg(far, -9 + wiggle, -7 + drop, -9.5f + wp * 2.4f + wiggle, Lerp(-7 + drop, 0, 1 - s), 3.1f);
+                Leg(far, Lerp(8.5f, 5, s), fy, Lerp(8.5f, 5, s) - wp * 2.2f, 0, 2.9f);
+                Shade.Body(g, far, C.FurDark, C.Rim, 0.5f, r => Shade.VBand(g, r, 0, 0.6f, Color.FromArgb(50, C.Light), Color.FromArgb(0, C.Light)));
+            }
+
+            // ---- silueta principal
+            using var body = new Silhouette();
             float sw = MathF.Sin(_tail);
             var T = new[]
             {
@@ -368,273 +380,210 @@ internal sealed class Cat
                 new PointF(Lerp(-25 + sw * 2, -21, s), Lerp(-19, -2 + sw, s) + drop),
                 new PointF(Lerp(-22 + sw * 4, -20 + sw * 2, s), Lerp(-27, -8 + sw * 1.5f, s) + drop),
             };
-            Tail(g, T, 3.2f, 1.5f, fur, rim, C.Stripe, white ?? fur);
+            var tail = body.Taper(T, 3.4f, 1.6f, 20);
 
-            // ---- patas lejanas (más oscuras)
-            if (s < 0.95f)
-            {
-                float v = 1 - s;
-                Leg(g, -9 + wiggle, -7 + drop, -9.5f + wp * 2.4f + wiggle, Lerp(-7 + drop, 0, v), 3.1f, furDark, rim, white);
-            }
-            float fy = Lerp(-8, -12, s) + drop;
-            Leg(g, Lerp(8.5f, 5, s), fy, Lerp(8.5f, 5, s) - wp * 2.2f, 0, 2.9f, furDark, rim, white);
-
-            // ---- cuerpo: anca + torso + pecho
             float rx = Lerp(-8, -3, s) + wiggle, ry = Lerp(-11, -7, s) + drop;
             float tx = Lerp(0, 0.5f, s), ty = Lerp(-11.5f, -13, s) + drop;
             float cx = Lerp(7.5f, 3.8f, s), cy = Lerp(-11.8f, -15.5f, s) + drop * 0.8f;
-            Ell(g, rx, ry, Lerp(7, 7.6f, s), Lerp(6.3f, 6.6f, s), fur, rim);
-            Ell(g, tx, ty, Lerp(11.5f, 5.6f, s), Lerp(5.4f, 9.6f, s), fur, rim);
-            Ell(g, cx, cy, Lerp(5.2f, 4.6f, s), Lerp(5.6f, 5.8f, s), fur, rim);
-            Ell(g, rx, ry, Lerp(6.5f, 7.1f, s), Lerp(5.8f, 6.1f, s), fur, null);
-            Ell(g, tx, ty, Lerp(11, 5.1f, s), Lerp(4.9f, 9.1f, s), fur, null);
-            Ell(g, cx, cy, Lerp(4.7f, 4.1f, s), Lerp(5.1f, 5.3f, s), fur, null);
-            using (var hi = new SolidBrush(Color.FromArgb((int)(C.Fur2.A * _A * 0.55f), C.Fur2)))
-                Ell(g, Lerp(-1, 0, s), Lerp(-15, -19.5f, s) + drop, Lerp(8, 3, s), Lerp(1.6f, 3.5f, s), hi, null); // brillo del lomo
-            if (white != null)
-            {
-                Ell(g, Lerp(8.6f, 4.6f, s), Lerp(-10, -14, s) + drop * 0.8f, Lerp(3.2f, 3, s), Lerp(4, 5.2f, s), white, null);
-                Ell(g, 1, Lerp(-7.2f, -5, s) + drop, Lerp(7, 3.4f, s), Lerp(1.6f, 2.6f, s), white, null);
-            }
-            if (C.Stripe is Color stc)
-            {
-                using var st = new Pen(Al(stc), 1.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-                foreach (float ox in s < 0.5f ? new[] { -8f, -4.5f, -1f, 2.5f } : new[] { -3f, -0.5f, 2f })
-                {
-                    float bx = Lerp(ox, ox * 0.6f, s), by = Lerp(-15.6f, -20, s) + drop;
-                    Quad(g, st, bx - 0.8f, by, bx + 0.4f, by + 2.2f, bx - 0.2f, by + Lerp(4.4f, 3.6f, s));
-                }
-            }
-
-            // ---- anca sentada y pata de atrás cercana
+            body.Ellipse(rx, ry, Lerp(7, 7.6f, s), Lerp(6.3f, 6.6f, s));
+            body.Ellipse(tx, ty, Lerp(11.5f, 5.6f, s), Lerp(5.4f, 9.6f, s));
+            body.Ellipse(cx, cy, Lerp(5.2f, 4.6f, s), Lerp(5.6f, 5.8f, s));
             if (s > 0.05f)
             {
-                Ell(g, -3.5f, -5.5f, 6.2f * s, 5.6f * s, fur, null);
-                if (C.Stripe is Color st2 && s > 0.5f)
-                {
-                    using var sp = new Pen(Al(st2), 1f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-                    g.DrawLine(sp, -6, -8, -4.5f, -4.6f);
-                    g.DrawLine(sp, -3, -9.4f, -1.8f, -5.6f);
-                }
-                Ell(g, 1, -1.1f, 4.6f * s, 1.7f, white ?? fur, rim);
+                body.Ellipse(-3.5f, -5.5f, 6.2f * s, 5.6f * s);   // anca sentada
+                body.Ellipse(1, -1.1f, 4.6f * s, 1.7f);           // pata trasera sentada
             }
+            PointF nearBackPaw = default;
             if (s < 0.95f)
-            {
-                float v = 1 - s;
-                Leg(g, -6 + wiggle, -7 + drop, -5.5f - wp * 2.4f + wiggle, Lerp(-7 + drop, 0, v), 3.2f, fur, rim, white);
-            }
-
-            // ---- pata delantera cercana (la del manotazo)
-            float fx = Lerp(10.5f, 6.8f, s);
+                nearBackPaw = Leg(body, -6 + wiggle, -7 + drop, -5.5f - wp * 2.4f + wiggle, Lerp(-7 + drop, 0, 1 - s), 3.2f);
+            PointF frontPaw;
             if (_paw != 0)
             {
                 float pw = _paw;
                 float px = pw < 0 ? Lerp(fx, 10, -pw / 0.4f) : Lerp(fx, 18, pw);
                 float py = pw < 0 ? Lerp(0, -21, -pw / 0.4f) : Lerp(0, -3, pw);
-                Leg(g, fx, fy - 2, px, py, 3, fur, rim, white);
+                frontPaw = Leg(body, fx, fy - 2, px, py, 3);
             }
-            else Leg(g, fx, fy, fx + wp * 2.2f, 0, 3, fur, rim, white);
+            else frontPaw = Leg(body, fx, fy, fx + wp * 2.2f, 0, 3);
 
-            DrawHead(g, C, s, cr, drop, fur, rim, white);
+            body.Ellipse(Lerp(10, 4, s), Lerp(-15, -21, s) + drop, 3.8f, 4.2f);              // cuello
+            body.Ellipse(hx, hy, 6.4f, 5.8f);                                                  // cabeza
+            body.Ellipse(hx + (front ? 0 : 0.8f), hy + 2.2f, front ? 5.2f : 5, 3.4f);         // cachetes
+            if (!front) body.Ellipse(hx + 5.1f, hy + 1.2f, 2.6f, 2.2f);                       // hocico
+            var ears = EarShapes(hx, hy, front, eb);
+            foreach (var e in ears) body.Curved(e.Outer);
+
+            var bb = body.Bounds;
+            Shade.Body(g, body, C.Fur, C.Rim, 0.5f, r =>
+            {
+                // luz que viene de arriba y sombra abajo (volumen)
+                Shade.VBand(g, r, 0, 0.42f, Color.FromArgb(Kind == CatKind.Negro ? 95 : 120, C.Light), Color.FromArgb(0, C.Light));
+                Shade.VBand(g, r, 0.55f, 1, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(Kind == CatKind.Negro ? 80 : 70, 40, 20, 10));
+                if (Kind == CatKind.Negro)
+                {
+                    Shade.Soft(g, Lerp(-2, -0.5f, s), Lerp(-15.8f, -20.5f, s) + drop, Lerp(10, 3, s), Lerp(2, 3.2f, s), Color.FromArgb(70, C.Light));
+                    Shade.Soft(g, hx - 1, hy - 3.5f, 4, 2, Color.FromArgb(90, C.Light), 4);
+                }
+                if (C.Stripe is Color st)
+                {
+                    // rayas atigradas (se recortan solas en la orilla, como el pelo de verdad)
+                    foreach (float ox in s < 0.5f ? new[] { -9f, -6f, -3f, 0f, 3f } : new[] { -3.5f, -1f, 1.5f })
+                    {
+                        float bx = Lerp(ox, ox * 0.6f, s), by = Lerp(-16.5f, -21, s) + drop;
+                        Gfx.Taper(g, new[] { new PointF(bx - 0.6f, by), new PointF(bx + 0.8f, by + 1.6f), new PointF(bx + 0.2f, by + 3.2f), new PointF(bx - 0.4f, by + Lerp(5.4f, 4.4f, s)) }, 1.5f, 0.2f, st, null, 10);
+                    }
+                    for (int i = 0; i < 4; i++) // anillos de la cola
+                    {
+                        var p = tail[(int)((0.3f + i * 0.18f) * 20)];
+                        Shade.Soft(g, p.X, p.Y, 1.9f, 1.9f, st, 3);
+                    }
+                    if (s > 0.5f) { Gfx.Taper(g, Gfx.Straight(-6.5f, -8.5f, -4.8f, -4.4f), 1.2f, 0.2f, st, null, 8); Gfx.Taper(g, Gfx.Straight(-3.5f, -9.8f, -2, -5.6f), 1.2f, 0.2f, st, null, 8); }
+                    // frente con la "M"
+                    if (front) foreach (float d in new[] { -1.6f, 0f, 1.6f }) Gfx.Taper(g, Gfx.Straight(hx + d, hy - 5.6f, hx + d * 0.75f, hy - 3.2f), 0.9f, 0.2f, st, null, 6);
+                    else foreach (var (a0, b0, a1, b1) in new[] { (-2.6f, -5.2f, -1.2f, -3.2f), (-0.7f, -5.7f, 0.3f, -3.6f), (-4.8f, -2, -3, -0.6f) })
+                            Gfx.Taper(g, Gfx.Straight(hx + a0, hy + b0, hx + a1, hy + b1), 0.9f, 0.2f, st, null, 6);
+                }
+                if (C.White is Color wh)
+                {
+                    // zonas blancas difuminadas: pecho, panza, hocico, patitas y punta de la cola
+                    Shade.Soft(g, cx + 1.4f, cy + 1.8f, Lerp(4.4f, 4.2f, s), Lerp(5.2f, 6.6f, s), wh);
+                    Shade.Soft(g, 1, Lerp(-6, -4.2f, s) + drop, Lerp(9, 4.4f, s), Lerp(2.6f, 3.4f, s), wh);
+                    if (front) Shade.Soft(g, hx, hy + 3, 4.6f, 3.2f, wh);
+                    else Shade.Soft(g, hx + 4.8f, hy + 2, 3.8f, 3, wh);
+                    Shade.Soft(g, frontPaw.X + 0.5f, frontPaw.Y - 1, 2.8f, 2.2f, wh);
+                    if (s < 0.95f) Shade.Soft(g, nearBackPaw.X + 0.5f, nearBackPaw.Y - 1, 2.8f, 2.2f, wh);
+                    if (s > 0.05f) Shade.Soft(g, 1.5f, -1.2f, 3.6f, 1.9f, wh);
+                    var tip = tail[^1];
+                    Shade.Soft(g, tip.X, tip.Y, 3, 3, wh);
+                }
+                // textura de pelo (siempre igual para este gato: no "baila")
+                float ang = Lerp(0.15f, 1.2f, s);
+                Shade.Fur(g, r, _seed, 130, Color.FromArgb(Kind == CatKind.Negro ? 46 : 50, C.Light), 1.25f, ang, 0.2f);
+                Shade.Fur(g, r, _seed + 7, 80, Color.FromArgb(36, 0, 0, 0), 1.15f, ang, 0.2f);
+            });
+
+            DrawFace(g, C, hx, hy, front, ears);
         }
         finally
         {
-            white?.Dispose();
+            Gfx.Alpha = 1f;
             g.Restore(saved);
         }
     }
 
-    private void DrawHead(Graphics g, Coat C, float s, float cr, float drop, Brush fur, Pen rim, Brush white)
+    private sealed record EarShape(PointF[] Outer, PointF[] Inner);
+
+    private static EarShape[] EarShapes(float hx, float hy, bool front, float eb)
     {
-        float hx = Lerp(13, 4.6f, s) - cr * 1.5f, hy = Lerp(-17, -26, s) + drop * 1.2f;
-        bool front = _look > 0.5f;
-        float eb = _earsBack;
-        Ell(g, Lerp(10, 4, s), Lerp(-15, -21, s) + drop, 3.6f, 4, fur, null); // cuello
-
-        using var inner = C.Inner is Color ic ? new SolidBrush(Al(ic)) : null;
-        using var earBack = new SolidBrush(Al(Kind == CatKind.Negro ? C.FurDark : Darken(C.Fur, 0.15f)));
+        // oreja: base ancha, punta un poco redondeada y orillas curvas
+        static EarShape Make(PointF a, PointF tip, PointF b)
+        {
+            var mid = new PointF((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+            PointF L(PointF p, PointF q, float t) => new(Gfx.Lerp(p.X, q.X, t), Gfx.Lerp(p.Y, q.Y, t));
+            var outer = new[] { a, L(L(a, tip, 0.55f), mid, -0.18f), tip, L(L(tip, b, 0.45f), mid, -0.18f), b, L(mid, tip, -0.25f) };
+            var ia = L(a, tip, 0.25f);
+            var ib = L(b, tip, 0.25f);
+            var itip = L(tip, mid, 0.22f);
+            var inner = new[] { L(ia, b, 0.12f), itip, L(ib, a, 0.12f) };
+            return new EarShape(outer, inner);
+        }
         if (front)
+            return new[]
+            {
+                Make(new PointF(hx - 5.8f, hy - 1.4f), new PointF(hx - 5.2f - eb * 1.5f, hy - 9.4f + eb * 3), new PointF(hx - 1.2f, hy - 5)),
+                Make(new PointF(hx + 1.2f, hy - 5), new PointF(hx + 5.2f + eb * 1.5f, hy - 9.4f + eb * 3), new PointF(hx + 5.8f, hy - 1.4f)),
+            };
+        return new[]
         {
-            Ear(g, new PointF(hx - 5.6f, hy - 1.6f), new PointF(hx - 5.2f - eb * 1.5f, hy - 9 + eb * 3), new PointF(hx - 1.4f, hy - 4.8f), fur, rim, inner);
-            Ear(g, new PointF(hx + 1.4f, hy - 4.8f), new PointF(hx + 5.2f + eb * 1.5f, hy - 9 + eb * 3), new PointF(hx + 5.6f, hy - 1.6f), fur, rim, inner);
-        }
-        else
-        {
-            Ear(g, new PointF(hx - 4.8f, hy - 2.6f), new PointF(hx - 4.2f - eb * 2, hy - 9.4f + eb * 3.5f), new PointF(hx - 0.6f, hy - 5.2f), earBack, rim, null);
-            Ear(g, new PointF(hx - 0.8f, hy - 5.4f), new PointF(hx + 2.6f - eb * 2.5f, hy - 10 + eb * 3.5f), new PointF(hx + 4.4f, hy - 3.4f), fur, rim, inner);
-        }
-        Ell(g, hx, hy, 6.4f, 5.8f, fur, rim);
-        Ell(g, hx + (front ? 0 : 0.8f), hy + 2.2f, front ? 5.2f : 5, 3.4f, fur, null); // cachetes
-        if (!front)
-        {
-            Ell(g, hx + 5.3f, hy + 1.2f, 2.6f, 2.2f, white ?? fur, rim); // hocico
-            Ell(g, hx + 5, hy + 1.1f, 2.4f, 2, white ?? fur, null);
-        }
-        else if (white != null) Ell(g, hx, hy + 3, 3.6f, 2.4f, white, null);
+            Make(new PointF(hx - 5, hy - 2.4f), new PointF(hx - 4.4f - eb * 2, hy - 9.8f + eb * 3.5f), new PointF(hx - 0.6f, hy - 5.4f)),
+            Make(new PointF(hx - 0.9f, hy - 5.6f), new PointF(hx + 2.6f - eb * 2.5f, hy - 10.4f + eb * 3.5f), new PointF(hx + 4.6f, hy - 3.2f)),
+        };
+    }
 
-        if (C.Stripe is Color stc)
+    private void DrawFace(Graphics g, Coat C, float hx, float hy, bool front, EarShape[] ears)
+    {
+        // interior de las orejas (difuminado hacia la orilla)
+        for (int i = 0; i < ears.Length; i++)
         {
-            using var st = new Pen(Al(stc), 0.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            if (front)
-            {
-                g.DrawLine(st, hx - 1.6f, hy - 5.4f, hx - 1.2f, hy - 3.4f);
-                g.DrawLine(st, hx, hy - 5.8f, hx, hy - 3.6f);
-                g.DrawLine(st, hx + 1.6f, hy - 5.4f, hx + 1.2f, hy - 3.4f);
-            }
-            else
-            {
-                g.DrawLine(st, hx - 2.5f, hy - 5, hx - 1.2f, hy - 3.2f);
-                g.DrawLine(st, hx - 0.6f, hy - 5.6f, hx + 0.4f, hy - 3.6f);
-                g.DrawLine(st, hx - 4.6f, hy - 1.8f, hx - 3, hy - 0.6f);
-            }
+            if (!front && i == 0) continue; // la oreja de atrás no se ve por dentro
+            var e = ears[i].Inner;
+            Gfx.Poly(g, e, Color.FromArgb(150, C.Inner));
+            var c = new PointF((e[0].X + e[1].X + e[2].X) / 3, (e[0].Y + e[1].Y + e[2].Y) / 3);
+            Shade.Soft(g, c.X, c.Y + 0.4f, 0.9f, 1.4f, Color.FromArgb(160, C.Inner), 3);
         }
 
-        // ---- ojos
-        using var dark = new SolidBrush(Al(Color.FromArgb(12, 12, 14)));
-        using var eye = new SolidBrush(Al(C.Eye));
+        // ojos almendrados: contorno oscuro, iris con sombra del párpado, pupila de rendija (o redonda si está loco) y brillo
         if (_blinkLeft > 0)
         {
-            using var lid = new Pen(Al(C.Eye), 0.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            if (front) { g.DrawLine(lid, hx - 3.6f, hy - 0.4f, hx - 1.2f, hy - 0.2f); g.DrawLine(lid, hx + 1.2f, hy - 0.2f, hx + 3.6f, hy - 0.4f); }
-            else g.DrawLine(lid, hx + 2, hy - 0.6f, hx + 4.4f, hy - 0.8f);
+            if (front)
+            {
+                Gfx.QuadStroke(g, new PointF(hx - 3.6f, hy - 0.4f), new PointF(hx - 2.4f, hy + 0.3f), new PointF(hx - 1.2f, hy - 0.3f), Gfx.Rgb(10, 10, 12), 0.6f);
+                Gfx.QuadStroke(g, new PointF(hx + 1.2f, hy - 0.3f), new PointF(hx + 2.4f, hy + 0.3f), new PointF(hx + 3.6f, hy - 0.4f), Gfx.Rgb(10, 10, 12), 0.6f);
+            }
+            else Gfx.QuadStroke(g, new PointF(hx + 2, hy - 0.6f), new PointF(hx + 3.2f, hy + 0.1f), new PointF(hx + 4.4f, hy - 0.9f), Gfx.Rgb(10, 10, 12), 0.6f);
         }
         else
         {
-            using var shine = new SolidBrush(Al(Color.FromArgb(230, 255, 255, 255)));
+            var eyes = front ? new[] { (-2.4f, -0.5f, -0.12f), (2.4f, -0.5f, 0.12f) } : new[] { (3.2f, -0.8f, 0.1f) };
             float big = _wild ? 1 : 0;
-            var eyes = front ? new[] { (-2.4f, -0.5f), (2.4f, -0.5f) } : new[] { (3.1f, -0.8f) };
-            foreach (var (ex, ey) in eyes)
+            foreach (var (ex, ey, tilt) in eyes)
             {
-                float ew = front ? 2.7f : 2.2f, eh = 2.2f + big * 0.5f;
-                Ell(g, hx + ex, hy + ey, ew / 2 + 0.35f, eh / 2 + 0.35f, dark, null);
-                Ell(g, hx + ex, hy + ey, ew / 2, eh / 2, eye, null);
-                Ell(g, hx + ex + (front ? 0 : 0.3f), hy + ey, big > 0 ? 1.05f : 0.38f, 1.05f, dark, null); // pupila (redonda si está loco)
-                Ell(g, hx + ex - 0.45f, hy + ey - 0.5f, 0.38f, 0.38f, shine, null);
+                float w = front ? 1.5f : 1.25f, h = 1.38f + big * 0.25f;
+                var outline = Almond(hx + ex, hy + ey, w + 0.2f, h + 0.18f, tilt);
+                var eye = Almond(hx + ex, hy + ey, w, h, tilt);
+                Gfx.Poly(g, outline, Gfx.Rgb(10, 10, 12));
+                Gfx.Poly(g, eye, C.Eye);
+                Shade.Soft(g, hx + ex, hy + ey - h * 0.7f, w * 0.9f, h * 0.32f, Color.FromArgb(110, C.EyeDark), 6);
+                if (big > 0) Gfx.Ell(g, hx + ex + (front ? 0 : 0.25f), hy + ey, 0.95f, 0.95f, Gfx.Rgb(10, 10, 12));
+                else Gfx.Poly(g, Almond(hx + ex + (front ? 0 : 0.25f), hy + ey, 1.15f, 0.36f, MathF.PI / 2), Gfx.Rgb(10, 10, 12));
+                Gfx.Ell(g, hx + ex - 0.42f, hy + ey - 0.42f, 0.3f, 0.3f, Gfx.Rgb(255, 255, 255, 235));
             }
         }
 
-        // ---- nariz, boca y bigotes
-        using var nose = new SolidBrush(Al(C.Nose));
+        // nariz, boca y bigotes (finos y curvos)
         if (front)
         {
-            g.FillPolygon(nose, new[] { new PointF(hx - 0.9f, hy + 1.6f), new PointF(hx + 0.9f, hy + 1.6f), new PointF(hx, hy + 2.6f) });
-            using var mouth = new Pen(Al(C.Mouth), 0.45f);
-            Quad(g, mouth, hx, hy + 2.6f, hx - 0.6f, hy + 3.7f, hx - 1.6f, hy + 3.2f);
-            Quad(g, mouth, hx, hy + 2.6f, hx + 0.6f, hy + 3.7f, hx + 1.6f, hy + 3.2f);
+            Gfx.Poly(g, new[] { new PointF(hx - 0.9f, hy + 1.6f), new PointF(hx + 0.9f, hy + 1.6f), new PointF(hx + 0.25f, hy + 2.5f), new PointF(hx - 0.25f, hy + 2.5f) }, C.Nose);
+            var mouth = Color.FromArgb(170, Gfx.Darken(C.Nose, 0.45f));
+            Gfx.QuadStroke(g, new PointF(hx, hy + 2.5f), new PointF(hx - 0.5f, hy + 3.6f), new PointF(hx - 1.5f, hy + 3.2f), mouth, 0.35f);
+            Gfx.QuadStroke(g, new PointF(hx, hy + 2.5f), new PointF(hx + 0.5f, hy + 3.6f), new PointF(hx + 1.5f, hy + 3.2f), mouth, 0.35f);
         }
-        else Ell(g, hx + 7.4f, hy + 0.4f, 0.6f, 0.5f, nose, null);
+        else Gfx.Ell(g, hx + 7.2f, hy + 0.5f, 0.55f, 0.45f, C.Nose);
 
-        using var wh = new Pen(Al(C.Whisker), 0.35f);
-        float wx = front ? hx : hx + 5.6f, wy = hy + 2.1f;
+        float wx = front ? hx : hx + 5.4f, wy = hy + 2.1f;
         foreach (int d in new[] { -1, 1 })
         {
             if (!front && d < 0) continue;
-            g.DrawLine(wh, wx + d * 1.8f, wy, wx + d * 8.5f, wy - 1.2f);
-            g.DrawLine(wh, wx + d * 1.8f, wy + 0.5f, wx + d * 8.5f, wy + 0.9f);
-            g.DrawLine(wh, wx + d * 1.8f, wy + 1, wx + d * 7.5f, wy + 2.6f);
-        }
-    }
-
-    // ---------------------------------------------------------------- primitivas
-
-    private static void Ell(Graphics g, float cx, float cy, float rx, float ry, Brush fill, Pen rim)
-    {
-        rx = Math.Max(0.01f, rx);
-        ry = Math.Max(0.01f, ry);
-        if (rim != null) g.DrawEllipse(rim, cx - rx, cy - ry, rx * 2, ry * 2);
-        g.FillEllipse(fill, cx - rx, cy - ry, rx * 2, ry * 2);
-    }
-
-    private static PointF Bez(PointF[] P, float t)
-    {
-        float u = 1 - t;
-        return new PointF(
-            u * u * u * P[0].X + 3 * u * u * t * P[1].X + 3 * u * t * t * P[2].X + t * t * t * P[3].X,
-            u * u * u * P[0].Y + 3 * u * u * t * P[1].Y + 3 * u * t * t * P[2].Y + t * t * t * P[3].Y);
-    }
-
-    /// <summary>Trazo que se adelgaza (cola o pata), opcionalmente con anillos (gato atigrado).</summary>
-    private void Tail(Graphics g, PointF[] P, float w0, float w1, Brush fill, Pen rim, Color? rings, Brush tip)
-    {
-        const int N = 18;
-        var pts = new PointF[N + 1];
-        for (int i = 0; i <= N; i++) pts[i] = Bez(P, i / (float)N);
-        var poly = new PointF[(N + 1) * 2];
-        for (int i = 0; i <= N; i++)
-        {
-            var a = pts[Math.Max(0, i - 1)];
-            var b = pts[Math.Min(N, i + 1)];
-            float dx = b.X - a.X, dy = b.Y - a.Y, d = MathF.Sqrt(dx * dx + dy * dy);
-            if (d < 1e-4f) d = 1;
-            dx /= d; dy /= d;
-            float w = Lerp(w0, w1, i / (float)N) / 2;
-            poly[i] = new PointF(pts[i].X - dy * w, pts[i].Y + dx * w);
-            poly[poly.Length - 1 - i] = new PointF(pts[i].X + dy * w, pts[i].Y - dx * w);
-        }
-        if (rim != null) g.DrawPolygon(rim, poly);
-        g.FillPolygon(fill, poly);
-        Ell(g, pts[N].X, pts[N].Y, w1 / 2, w1 / 2, tip ?? fill, null);
-
-        if (rings is Color rc)
-        {
-            using var rb = new SolidBrush(Al(rc));
-            foreach (float t in new[] { 0.3f, 0.5f, 0.68f, 0.84f })
+            for (int i = 0; i < 3; i++)
             {
-                int i = (int)MathF.Round(t * N);
-                var p = pts[i];
-                var q = pts[Math.Min(N, i + 1)];
-                float ang = MathF.Atan2(q.Y - p.Y, q.X - p.X), w = Lerp(w0, w1, t) / 2;
-                float ux = MathF.Cos(ang) * 0.55f, uy = MathF.Sin(ang) * 0.55f, nx = -MathF.Sin(ang) * w, ny = MathF.Cos(ang) * w;
-                g.FillPolygon(rb, new[]
-                {
-                    new PointF(p.X - ux - nx, p.Y - uy - ny), new PointF(p.X + ux - nx, p.Y + uy - ny),
-                    new PointF(p.X + ux + nx, p.Y + uy + ny), new PointF(p.X - ux + nx, p.Y - uy + ny),
-                });
+                float y0 = wy + i * 0.5f, y1 = wy - 1.4f + i * 1.6f;
+                Gfx.QuadStroke(g, new PointF(wx + d * 1.6f, y0), new PointF(wx + d * 5, y0 + (y1 - y0) * 0.3f - 0.4f), new PointF(wx + d * 8.6f, y1), C.Whisker, 0.22f);
             }
         }
     }
 
-    private void Leg(Graphics g, float x0, float y0, float x1, float y1, float w, Brush fill, Pen rim, Brush paw)
+    /// <summary>Forma de almendra (ojo), girada.</summary>
+    private static PointF[] Almond(float cx, float cy, float w, float h, float rot)
     {
-        var P = new[] { new PointF(x0, y0), new PointF(Lerp(x0, x1, 0.33f), Lerp(y0, y1, 0.33f)), new PointF(Lerp(x0, x1, 0.66f), Lerp(y0, y1, 0.66f)), new PointF(x1, y1) };
-        Ell(g, x0, y0, w * 0.62f, w * 0.62f, fill, rim);   // hombro/muslo redondeado
-        Tail(g, P, w * 1.24f, w * 0.8f, fill, rim, null, null);
-        Ell(g, x0, y0, w * 0.55f, w * 0.55f, fill, null);
-        Ell(g, x1 + 0.5f, y1 - 0.8f, paw != null ? 1.9f : 1.7f, paw != null ? 1.05f : 1f, paw ?? fill, null);
-    }
-
-    private static void Ear(Graphics g, PointF p0, PointF tip, PointF p2, Brush fill, Pen rim, Brush inner)
-    {
-        using (var path = new GraphicsPath())
+        const int n = 10;
+        var pts = new PointF[n * 2];
+        float c = MathF.Cos(rot), s = MathF.Sin(rot);
+        for (int i = 0; i < n; i++)
         {
-            // orillas un poco curvas, como la oreja de verdad
-            AddQuad(path, p0, new PointF(tip.X - 0.3f, tip.Y + 0.2f), tip);
-            AddQuad(path, tip, new PointF(tip.X + 0.3f, tip.Y + 0.4f), p2);
-            path.CloseFigure();
-            if (rim != null) g.DrawPath(rim, path);
-            g.FillPath(fill, path);
+            float t = i / (float)(n - 1), x = -w + 2 * w * t, yu = -h * MathF.Sin(MathF.PI * t), yl = h * 0.85f * MathF.Sin(MathF.PI * t);
+            pts[i] = new PointF(cx + x * c - yu * s, cy + x * s + yu * c);
+            float x2 = w - 2 * w * t, yl2 = h * 0.85f * MathF.Sin(MathF.PI * t);
+            pts[n + i] = new PointF(cx + x2 * c - yl2 * s, cy + x2 * s + yl2 * c);
         }
-        if (inner == null) return;
-        float cx = (p0.X + tip.X + p2.X) / 3, cy = (p0.Y + tip.Y + p2.Y) / 3;
-        PointF In(PointF p) => new(Lerp(p.X, cx, 0.45f), Lerp(p.Y, cy, 0.45f) + 0.3f);
-        g.FillPolygon(inner, new[] { In(p0), In(tip), In(p2) });
+        return pts;
     }
 
-    private static void AddQuad(GraphicsPath path, PointF p0, PointF q, PointF p2)
+    /// <summary>Pata: más gruesa arriba, se adelgaza, con patita redonda. Regresa dónde quedó la patita.</summary>
+    private static PointF Leg(Silhouette sil, float x0, float y0, float x1, float y1, float w)
     {
-        // curva cuadrática expresada como Bézier cúbica
-        var c1 = new PointF(p0.X + 2f / 3 * (q.X - p0.X), p0.Y + 2f / 3 * (q.Y - p0.Y));
-        var c2 = new PointF(p2.X + 2f / 3 * (q.X - p2.X), p2.Y + 2f / 3 * (q.Y - p2.Y));
-        path.AddBezier(p0, c1, c2, p2);
+        sil.Ellipse(x0, y0, w * 0.66f, w * 0.66f);
+        sil.Taper(Gfx.Straight(x0, y0, x1, y1), w * 1.24f, w * 0.82f, 12);
+        sil.Ellipse(x1 + 0.5f, y1 - 0.8f, 1.9f, 1.05f, 0, 16);
+        return new PointF(x1, y1);
     }
-
-    private static void Quad(Graphics g, Pen pen, float x0, float y0, float qx, float qy, float x2, float y2)
-    {
-        using var path = new GraphicsPath();
-        AddQuad(path, new PointF(x0, y0), new PointF(qx, qy), new PointF(x2, y2));
-        g.DrawPath(pen, path);
-    }
-
-    private static Color Darken(Color c, float f) =>
-        Color.FromArgb(c.A, (int)(c.R * (1 - f)), (int)(c.G * (1 - f)), (int)(c.B * (1 - f)));
 }

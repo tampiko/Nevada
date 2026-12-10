@@ -9,9 +9,12 @@
     <AssemblyName>Nevada</AssemblyName>
     <RootNamespace>Nevada</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.7.0</Version>
+    <Version>0.9.0</Version>
     <ApplicationIcon>assets\nevada.ico</ApplicationIcon>
     <Product>Nevada</Product>
     <Description>Nieve sobre el escritorio de Windows</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="assets\nevada.ico" LogicalName="Nevada.nevada.ico" />
+  </ItemGroup>
 </Project>

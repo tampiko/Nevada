@@ -249,6 +249,7 @@ internal sealed class NevadaApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Hacer un muñeco de nieve ahora", null, (_, _) => _world.TrySpawnSnowman(true));
         menu.Items.Add("Pasar la barredora ahora", null, (_, _) => _world.SendPlowNow());
+        menu.Items.Add("Llamar a los changos", null, (_, _) => _world.SpawnMonkeys());
         menu.Items.Add("Llamar a los gatos", null, (_, _) =>
         {
             if (!_world.TrySpawnCat(true))
@@ -369,6 +370,7 @@ internal sealed class NevadaApp : ApplicationContext
         _world.PlowEnabled = _settings.PlowEnabled;
         _world.BurnEnabled = _settings.BurnEnabled;
         _world.CatEnabled = _settings.CatEnabled;
+        _world.MonkeysEnabled = _settings.MonkeysEnabled;
         _world.BurnStyle = _settings.BurnStyle;
         _world.BurnDuration = _settings.BurnDuration;
     }
@@ -398,6 +400,18 @@ internal sealed class NevadaApp : ApplicationContext
     }
 
     private static Icon MakeIcon()
+    {
+        // El ícono viene incrustado en varios tamaños (16 a 256 px); Windows toma el que le toca a la bandeja.
+        try
+        {
+            using var stream = typeof(NevadaApp).Assembly.GetManifestResourceStream("Nevada.nevada.ico");
+            if (stream != null) return new Icon(stream, SystemInformation.SmallIconSize);
+        }
+        catch { }
+        return MakeFallbackIcon();
+    }
+
+    private static Icon MakeFallbackIcon()
     {
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))

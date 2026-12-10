@@ -12,7 +12,7 @@ internal sealed class SettingsForm : Form
 
     private readonly TrackBar _density, _burnDur;
     private readonly Label _densityValue, _burnDurValue;
-    private readonly CheckBox _variation, _plow, _cat, _drag, _burn, _updates;
+    private readonly CheckBox _variation, _plow, _cat, _monkeys, _drag, _burn, _updates;
     private readonly ComboBox _burnStyle;
 
     private static readonly (string Name, BurnStyle Style)[] Styles =
@@ -73,6 +73,7 @@ internal sealed class SettingsForm : Form
         Section("Extras", ref y);
         _plow = Check("Barredora: limpia el suelo cuando hay mucha nieve", settings.PlowEnabled, ref y);
         _cat = Check("Gatos que tiran la nieve de las ventanas", settings.CatEnabled, ref y);
+        _monkeys = Check("Changos columpiándose por el borde de arriba", settings.MonkeysEnabled, ref y);
         _drag = Check("Arrastrar los muñecos con el mouse", settings.DragEnabled, ref y);
 
         // ---------------- Quemar ventanas
@@ -162,6 +163,7 @@ internal sealed class SettingsForm : Form
         _settings.NaturalVariation = _variation.Checked;
         _settings.PlowEnabled = _plow.Checked;
         _settings.CatEnabled = _cat.Checked;
+        _settings.MonkeysEnabled = _monkeys.Checked;
         _settings.DragEnabled = _drag.Checked;
         _settings.BurnEnabled = _burn.Checked;
         _settings.BurnStyle = Styles[Math.Max(0, _burnStyle.SelectedIndex)].Style;
@@ -193,6 +195,7 @@ internal sealed class SettingsForm : Form
             _settings.NaturalVariation = orig.NaturalVariation;
             _settings.PlowEnabled = orig.PlowEnabled;
             _settings.CatEnabled = orig.CatEnabled;
+            _settings.MonkeysEnabled = orig.MonkeysEnabled;
             _settings.DragEnabled = orig.DragEnabled;
             _settings.BurnEnabled = orig.BurnEnabled;
             _settings.BurnStyle = orig.BurnStyle;

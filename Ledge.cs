@@ -129,6 +129,8 @@ internal sealed class Ledge
         if (IsGround) { Visible.Clear(); Visible.Add((Left, Right)); }
     }
 
+    private static readonly SolidBrush PileShade = new(Color.FromArgb(150, 214, 226, 243));
+
     public void Draw(Graphics g, Rectangle view, Brush fill, Pen edge)
     {
         if (Top < view.Top - 2 || Top - MaxH > view.Bottom) return;
@@ -156,6 +158,12 @@ internal sealed class Ledge
         pts.Add(new PointF(Left + e, Top + 0.5f));
         var arr = pts.ToArray();
         g.FillPolygon(fill, arr, FillMode.Winding);
+
+        // volumen: la parte de abajo del montón, un poco azulada (sombra)
+        var shade = new PointF[arr.Length];
+        for (int i = 0; i < arr.Length; i++)
+            shade[i] = i == 0 || i == arr.Length - 1 ? arr[i] : new PointF(arr[i].X, Top - (Top - arr[i].Y) * 0.42f);
+        g.FillPolygon(PileShade, shade, FillMode.Winding);
         if (arr.Length > 3) g.DrawLines(edge, arr[1..^1]);
     }
 }

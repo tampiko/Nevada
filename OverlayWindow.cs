@@ -85,6 +85,8 @@ internal sealed class OverlayWindow : Form
         _g.ResetClip();
         _g.Clear(Color.Transparent);
         _g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        _g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality; // bordes más finos y nítidos
+        _g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
         return _g;
     }
 

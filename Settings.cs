@@ -19,6 +19,9 @@ internal sealed class Settings
     /// <summary>Gato negro que tira la nieve acumulada en las ventanas.</summary>
     public bool CatEnabled { get; set; } = true;
 
+    /// <summary>Changos que cruzan colgados del borde de arriba (con suéter y gorrito en Navidad).</summary>
+    public bool MonkeysEnabled { get; set; } = true;
+
     /// <summary>Poder agarrar los muñecos con el mouse y llevarlos a otro lado (u otro monitor).</summary>
     public bool DragEnabled { get; set; } = true;
 
