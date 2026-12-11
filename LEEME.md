@@ -10,6 +10,7 @@ Nieve sobre tu escritorio de Windows:
 - **Arrastrar muñecos:** pon el cursor sobre un muñeco (aparece la manita), agárralo y llévalo a otro lado o a otro monitor. Cuelga de la cabeza, patalea, y al soltarlo cae a la nieve. Fuera de los muñecos, los clics siguen pasando a tus ventanas como siempre.
 - **Gatos:** cuando el borde de una ventana tiene mucha nieve, a veces llega el gato negro, se sube por una orilla y la va tirando a manotazos (como los vasos) hasta el otro lado. En ventanas anchas a veces llega también su amigo **naranja con blanco**, que es más loco: más rápido, manotazos más fuertes, ataques de *zoomies* (corre de un lado a otro pateando nieve), se agazapa moviendo las pompas y salta, y brinca sobre su amigo. Si mueves la ventana, se asustan y se van. Menú: *Llamar a los gatos*.
 - **Changos:** de vez en cuando cruza una tropa de 1 a 3 changos colgados del borde de arriba de la pantalla, de mano en mano, de un extremo de los monitores al otro. A veces se detienen, te voltean a ver y se rascan la cabeza. Del 15 de noviembre al 6 de enero traen **suéter rojo y gorrito de Santa**. Menú: *Llamar a los changos*.
+- **Ovni de las horas dobles:** cuando el reloj marca una hora doble (00:00, 01:01 … 11:11, 12:12 … 23:23, en reloj de 24 horas), un ovni con un marcianito en la cúpula cruza volando todos los monitores de un lado al otro en unos 2 segundos. Pasa una sola vez por hora doble. Para verlo sin esperar: menú *Mandar el ovni ahora*. Se apaga en Configuración.
 - **Quemar ventanas:** al cerrar una ventana, se incendia de forma irregular, con la orilla brillando, chispas, humo y ceniza que cae sobre la nieve. Estilos: Fuego clásico, Fuego mágico, Fuego verde y Papel; duración de 0.4 a 4 s. Para lograrlo, Nevada guarda en memoria (nunca en disco) una foto reciente de la ventana activa cada 0.3 s.
 - Funciona con varios monitores y escalas distintas (DPI por monitor).
 - La nieve se esconde en el monitor donde hay algo en pantalla completa (juegos, videos, F11).
@@ -51,6 +52,7 @@ Para un .exe que funcione en equipos sin .NET instalado, cambia `--self-containe
 | `Burn.cs` | El efecto de quemado: mapa de ruido, orilla encendida, chamuscado y partículas |
 | `Cat.cs` | Los gatos (negro y naranja): personalidad, cómo se mueven, te voltean a ver y tiran la nieve, y su dibujo |
 | `Monkey.cs` | Los changos: columpio de mano en mano por el borde superior, pausas, y su dibujo (con ropa navideña en temporada) |
+| `Ufo.cs` | El ovni de las horas dobles: su vuelo de un extremo de los monitores al otro y su dibujo |
 | `Gfx.cs` | Primitivas de dibujo compartidas (elipses, trazos que se adelgazan, curvas) |
 | `Snowman.cs` | Muñeco: construcción, gestos (parpadea, voltea), caminata y dibujo |
 | `Settings.cs` / `SettingsForm.cs` | Preferencias guardadas y la ventana de configuración |

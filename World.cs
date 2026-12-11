@@ -33,6 +33,12 @@ internal sealed class World : IDisposable
     private readonly List<Monkey> _monkeys = new();
     private float _nextMonkeysAt = Rng.Range(60f, 180f);
 
+    // ovni que cruza en las horas dobles (11:11, 12:12…)
+    public bool UfoEnabled = true;
+    private readonly List<Ufo> _ufos = new();
+    private DateTime _ufoShownFor = DateTime.MinValue; // la hora doble que ya tuvo su ovni
+    private float _ufoCheckTimer;
+
     // gato que tira la nieve
     public bool CatEnabled = true;
     private readonly List<Cat> _cats = new();
@@ -177,6 +183,7 @@ internal sealed class World : IDisposable
         UpdatePlows(dt);
         UpdateCat(dt);
         UpdateMonkeys(dt);
+        UpdateUfos(dt);
         UpdateSnowmen(dt);
     }
 
@@ -239,6 +246,40 @@ internal sealed class World : IDisposable
             offset += Rng.Range(140f, 200f);
         }
         _nextMonkeysAt = _time + 180f + Rng.Exp(180f);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- ovni
+
+    /// <summary>Hora doble: la hora y los minutos iguales, en reloj de 24 horas (00:00, 01:01 … 12:12 … 23:23).</summary>
+    public static bool IsDoubleHour(DateTime t) => t.Hour == t.Minute;
+
+    private void UpdateUfos(float dt)
+    {
+        for (int i = _ufos.Count - 1; i >= 0; i--)
+        {
+            _ufos[i].Update(dt, this);
+            if (_ufos[i].Done) _ufos.RemoveAt(i);
+        }
+
+        _ufoCheckTimer -= dt;
+        if (_ufoCheckTimer > 0) return;
+        _ufoCheckTimer = 1f;
+
+        var now = DateTime.Now;
+        if (!UfoEnabled || !IsDoubleHour(now)) return;
+        var key = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0);
+        if (_ufoShownFor == key) return; // una sola pasada por hora doble, no durante todo el minuto
+        // si todos los monitores están en pantalla completa, espera (dentro del mismo minuto) a que se vea algo
+        if (Monitors.Count == 0 || Monitors.All(m => m.Hidden)) return;
+        if (SpawnUfo()) _ufoShownFor = key;
+    }
+
+    /// <summary>Manda el ovni a cruzar todos los monitores (también desde el menú, para probarlo).</summary>
+    public bool SpawnUfo()
+    {
+        if (_ufos.Count > 0 || Monitors.Count == 0) return false;
+        _ufos.Add(new Ufo(this));
         return true;
     }
 
@@ -841,6 +882,9 @@ internal sealed class World : IDisposable
 
         foreach (var mk in _monkeys)
             if (mk.Bounds.IntersectsWith(viewF)) mk.Draw(g);
+
+        foreach (var u in _ufos)
+            if (u.Bounds.IntersectsWith(viewF)) u.Draw(g);
 
         foreach (var f in _flakes)
         {
