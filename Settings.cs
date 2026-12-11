@@ -22,6 +22,9 @@ internal sealed class Settings
     /// <summary>Changos que cruzan colgados del borde de arriba (con suéter y gorrito en Navidad).</summary>
     public bool MonkeysEnabled { get; set; } = true;
 
+    /// <summary>Ovni que cruza la pantalla en las horas dobles (11:11, 12:12…).</summary>
+    public bool UfoEnabled { get; set; } = true;
+
     /// <summary>Poder agarrar los muñecos con el mouse y llevarlos a otro lado (u otro monitor).</summary>
     public bool DragEnabled { get; set; } = true;
 

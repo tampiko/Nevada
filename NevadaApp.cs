@@ -250,6 +250,7 @@ internal sealed class NevadaApp : ApplicationContext
         menu.Items.Add("Hacer un muñeco de nieve ahora", null, (_, _) => _world.TrySpawnSnowman(true));
         menu.Items.Add("Pasar la barredora ahora", null, (_, _) => _world.SendPlowNow());
         menu.Items.Add("Llamar a los changos", null, (_, _) => _world.SpawnMonkeys());
+        menu.Items.Add("Mandar el ovni ahora", null, (_, _) => _world.SpawnUfo());
         menu.Items.Add("Llamar a los gatos", null, (_, _) =>
         {
             if (!_world.TrySpawnCat(true))
@@ -371,6 +372,7 @@ internal sealed class NevadaApp : ApplicationContext
         _world.BurnEnabled = _settings.BurnEnabled;
         _world.CatEnabled = _settings.CatEnabled;
         _world.MonkeysEnabled = _settings.MonkeysEnabled;
+        _world.UfoEnabled = _settings.UfoEnabled;
         _world.BurnStyle = _settings.BurnStyle;
         _world.BurnDuration = _settings.BurnDuration;
     }
